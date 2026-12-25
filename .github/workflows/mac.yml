@@ -2,7 +2,6 @@ name: mac
 on:
   push:
     branches: [main, "try-*"]
-    tags: ["v*"]
 permissions:
   contents: write
 jobs:
@@ -15,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build
-        run: sw_vers; bash mac/build.sh
+        run: sw_vers; bash mac/build.sh; bash mac/pkg.sh
       - name: Pictures from the finished bundle
         run: |
           cd mac; clang -fobjc-arc -O1 test.m -o build/test -framework Cocoa -framework ScreenSaver; mkdir -p shots
@@ -29,6 +28,11 @@ jobs:
         run: |
           cd mac; (sleep 15; perl -e 'alarm 20; exec @ARGV' screencapture -x shots/window.png) &
           CANDELA_LOG=1 perl -e 'alarm 60; exec @ARGV' ./build/test window 25
+      - name: Install with the package
+        run: |
+          installer -pkg mac/build/CandelaASCII.pkg -target CurrentUserHomeDirectory
+          S=~/Library/Screen\ Savers/CandelaASCII.saver; codesign --verify --strict --verbose=2 "$S"; diff -r "$S" mac/build/CandelaASCII.saver; xattr -r "$S"; ls -la "$S/.."; rm -rf "$S"
+          spctl --assess --type install -vv mac/build/CandelaASCII.pkg || true
       - name: Install with install.sh and run the real screen saver engine
         if: always()
         continue-on-error: true
@@ -46,7 +50,9 @@ jobs:
           cd mac/shots; for f in *.png; do sips -Z 1280 -s format jpeg "$f" --out "${f%.png}.jpg" >/dev/null; rm "$f"; done
           git init -q -b shots; git config user.name ci; git config user.email ci@localhost; git add .; git commit -qm shots
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-shots-${{ matrix.os }}
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'macos-15'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" mac/build/CandelaASCII.saver.zip --title "Candela ASCII ${GITHUB_REF_NAME#v}" --notes "Заставка для macOS 11 и новее, Apple silicon и Intel. Как установить, написано в README."
+      - name: Offer for download
+        if: github.ref == 'refs/heads/main' && matrix.os == 'macos-15'
+        run: |
+          mkdir mac/out; cd mac/out; cp ../build/CandelaASCII.saver.zip ../build/CandelaASCII.pkg .; shasum -a 256 Candela* > SHA256.txt; cat SHA256.txt
+          git init -q -b out; git config user.name ci; git config user.email ci@localhost; git add .; git commit -qm "Built from ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/download

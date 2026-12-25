@@ -5,7 +5,7 @@
 main() {
   set -euo pipefail
   [ "$(uname)" = Darwin ] || { echo "Эта заставка для Mac."; exit 1; }
-  local url=https://github.com/MonleyDuko/pocht-cndl-sc-saver/releases/latest/download/CandelaASCII.saver.zip dir="$HOME/Library/Screen Savers" tmp
+  local url=https://github.com/MonleyDuko/pocht-cndl-sc-saver/raw/download/CandelaASCII.saver.zip dir="$HOME/Library/Screen Savers" tmp
   tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
   if [ -n "${CANDELA_ZIP:-}" ]; then cp "$CANDELA_ZIP" "$tmp/s.zip"; else echo "Скачиваю Candela ASCII..."; curl -fL --progress-bar "$url" -o "$tmp/s.zip"; fi
   ditto -x -k "$tmp/s.zip" "$tmp/s"; codesign --verify --strict "$tmp/s/CandelaASCII.saver"          # whole and unchanged

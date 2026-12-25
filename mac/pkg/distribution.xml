@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Candela ASCII</title>
+  <!-- only for the current user: ~/Library/Screen Savers, no administrator password -->
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
+  <conclusion file="done.html" mime-type="text/html"/>
+  <choices-outline><line choice="all"/></choices-outline>
+  <choice id="all" title="Candela ASCII"><pkg-ref id="local.candela.ascii.pkg"/></choice>
+  <pkg-ref id="local.candela.ascii.pkg">part.pkg</pkg-ref>
+</installer-gui-script>
