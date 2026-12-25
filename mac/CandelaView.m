@@ -106,6 +106,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   glGetShaderiv(f, GL_COMPILE_STATUS, &ok); if (!ok) { glGetShaderInfoLog(f, sizeof log, NULL, log); [self fail:[NSString stringWithFormat:@"shader %@: %s", name, log]]; }
   glAttachShader(p, v); glAttachShader(p, f); glLinkProgram(p); glDeleteShader(v); glDeleteShader(f);
   glGetProgramiv(p, GL_LINK_STATUS, &ok); if (!ok) { glGetProgramInfoLog(p, sizeof log, NULL, log); [self fail:[NSString stringWithFormat:@"link %@: %s", name, log]]; }
+  if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: program %@ is ready", name);
   return p;
 }
 static void params(GLenum type, GLint min, GLint mag) {
@@ -122,6 +123,7 @@ static void target(GLuint *t, GLuint *f, int w, int h, BOOL mip) {
   CGLChoosePixelFormat(a, &pf, &n); if (!pf) { a[5] = 0; CGLChoosePixelFormat(a, &pf, &n); }
   if (!pf || (e = CGLCreateContext(pf, NULL, &ctx))) { if (pf) CGLDestroyPixelFormat(pf); [self fail:[NSString stringWithFormat:@"no OpenGL 4.1 (%d)", e]]; return; }
   CGLDestroyPixelFormat(pf); CGLSetCurrentContext(ctx);
+  if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %s, %s", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
   GLuint vao; glGenVertexArrays(1, &vao); glBindVertexArray(vao);
   prog[0] = [self program:@"scene"]; prog[1] = [self program:@"cells"]; prog[2] = [self program:@"screen"]; glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   NSBundle *b = [NSBundle bundleForClass:CandelaAsciiView.class];
@@ -170,7 +172,7 @@ static void target(GLuint *t, GLuint *f, int w, int h, BOOL mip) {
   glUniform1i(glGetUniformLocation(p, "uIntro"), set.intro); glUniform1f(glGetUniformLocation(p, "uBlack"), set.black / 100.0f);
   glUniform2f(glGetUniformLocation(p, "uGrid"), cols, rows); glUniform2f(glGetUniformLocation(p, "uRes"), w, h); glUniform2f(glGetUniformLocation(p, "uCell"), cw, ch);
   for (int i = 0; i < n; i++) { glActiveTexture(GL_TEXTURE0 + (GLenum)i); glBindTexture(GL_TEXTURE_2D, x[i]); glUniform1i(glGetUniformLocation(p, names[i]), i); }
-  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glDrawArrays(GL_TRIANGLES, 0, 3); if (getenv("CANDELA_LOG")) { glFinish(); NSLog(@"CandelaASCII: pass %d", k); }
 }
 - (void)render:(double)t {
   static const char *const n0[] = { "uPlates", "uDepths", "uLight" }, *const n1[] = { "uScene", "uShape" }, *const n2[] = { "uScene", "uCells", "uAtlas", "uLogo", "uGlyphs" };
