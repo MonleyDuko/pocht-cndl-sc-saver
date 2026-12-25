@@ -7,7 +7,10 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-14, macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -43,8 +46,8 @@ jobs:
         run: |
           cd mac/shots; for f in *.png; do sips -Z 1280 -s format jpeg "$f" --out "${f%.png}.jpg" >/dev/null; rm "$f"; done
           git init -q -b shots; git config user.name ci; git config user.email ci@localhost; git add .; git commit -qm shots
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-shots-${{ matrix.os }}
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'macos-15'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "$GITHUB_REF_NAME" mac/build/CandelaASCII.saver.zip --title "Candela ASCII ${GITHUB_REF_NAME#v}" --notes "Заставка для macOS 11 и новее, Apple silicon и Intel. Как установить, написано в README."
