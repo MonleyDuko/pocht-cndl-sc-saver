@@ -9,11 +9,11 @@ jobs:
   build:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-14, macos-15, macos-26] }
+      matrix: { os: [macos-15, macos-26, macos-15-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build
         run: sw_vers; bash mac/build.sh
       - name: Pictures from the finished bundle
