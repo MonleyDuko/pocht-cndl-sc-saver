@@ -5,7 +5,7 @@
 @end
 static BOOL png(NSBitmapImageRep *r, NSString *f) { return [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:f atomically:YES]; }
 int main(int n, char **a) { @autoreleasepool {
-  NSString *mode = @(a[1]), *arg = n > 2 ? @(a[2]) : @""; [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+  setvbuf(stdout, NULL, _IONBF, 0); NSString *mode = @(a[1]), *arg = n > 2 ? @(a[2]) : @""; [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
   NSBundle *b = [NSBundle bundleWithPath:@"build/CandelaASCII.saver"]; NSError *e; if (![b loadAndReturnError:&e]) { NSLog(@"load: %@", e); return 1; }
   NSRect full = NSScreen.mainScreen ? NSScreen.mainScreen.frame : NSMakeRect(0, 0, 1280, 720); ScreenSaverView *v = [[b.principalClass alloc] initWithFrame:full isPreview:NO]; if (!v) return 2;
   if ([mode isEqual:@"frames"]) {
