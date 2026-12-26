@@ -211,7 +211,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   [super stopAnimation]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
-  picture.contents = nil; [self freeAll];
+  picture.contents = nil; frames = 0; [self freeAll];
 }
 // Since macOS 14 the system often leaves the view running behind the desktop: stop by ourselves, then end the empty host process.
 - (void)willStop:(NSNotification *)n {
