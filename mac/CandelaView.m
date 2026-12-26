@@ -54,6 +54,10 @@ static double cycle(const Settings *s, float *mids) {             // the same fo
 // ---- one clock for all screens ----
 static double clock0; static int running;
 
+// ---- is the screen saver really on? Since macOS 14 the system keeps hidden full-size copies of the view running while it is off ----
+static BOOL saverOn;
+static BOOL engineRuns(void) { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier isEqual:@"com.apple.ScreenSaver.Engine"]) return YES; return NO; }
+
 // ---- music: computed about 0.2 s ahead of the picture ----
 #define PIECE 2048
 #define PIECES 5
@@ -94,7 +98,11 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   for (NSString *k in @[ @"didstart", @"willstop", @"didstop", @"willstart" ]) [n addObserver:self selector:@selector(heard:) name:[@"com.apple.screensaver." stringByAppendingString:k] object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   return self;
 }
-- (void)heard:(NSNotification *)n { [self note:n.name.UTF8String]; }
+- (void)heard:(NSNotification *)n { 
+  [self note:n.name.UTF8String]; BOOL on = [n.name hasSuffix:@"start"]; if (on == saverOn) return;                  // every view hears it
+  saverOn = on; if (on) return;
+  goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
+}
 - (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [self freeAll]; }
 - (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)r { [NSColor.blackColor set]; NSRectFill(r); }
@@ -197,7 +205,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
 - (void)startAnimation {
   [super startAnimation]; [self note:"start"]; if (active) return;
-  active = YES; set = loadSettings(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
+  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
 }
 - (void)stopAnimation {
   [super stopAnimation]; [self note:"stop"]; if (!active) return;
@@ -217,7 +225,8 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (!active || broken || self.bounds.size.width < 8) return;
   double k = self.window.backingScaleFactor ?: 1; k = MIN(k, MAX(1.0, 1600 / self.bounds.size.height));      // enough for the characters, easy for the fans
   if (![self prepare:NSMakeSize(round(self.bounds.size.width * k), round(self.bounds.size.height * k))]) return;
-  if (!owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); [self note:"music"]; }
+  if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); [self note:"music"]; }
+  if (!saverOn && self.window.level < 0 && frames) return;         // a hidden copy: one picture is enough, no work for the GPU
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
   id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - clock0, 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;
