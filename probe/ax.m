@@ -10,7 +10,8 @@ static void walk(AXUIElementRef e, int d) {
   for (id c in (NSArray *)get(e, kAXChildrenAttribute)) walk((__bridge AXUIElementRef)c, d + 1);
 }
 int main(int n, char **a) { @autoreleasepool {
-  NSString *m = @(a[1]); dump = [m isEqual:@"dump"]; if (n > 2) want = @(a[2]); if (!AXIsProcessTrusted()) puts("NOT TRUSTED");
+  NSString *m = @(a[1]);
+  if ([m isEqual:@"scroll"]) { CGPoint c = { atof(a[2]), atof(a[3]) }; CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, c, 0); CGEventPost(kCGHIDEventTap, e); usleep(200000); for (int i = 0; i < 30; i++) { e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -100); CGEventPost(kCGHIDEventTap, e); usleep(20000); } return 0; } dump = [m isEqual:@"dump"]; if (n > 2) want = @(a[2]); if (!AXIsProcessTrusted()) puts("NOT TRUSTED");
   for (NSString *id in @[ @"com.apple.systempreferences" ]) for (NSRunningApplication *r in [NSRunningApplication runningApplicationsWithBundleIdentifier:id]) { AXUIElementRef e = AXUIElementCreateApplication(r.processIdentifier); for (NSObject *w in (NSArray *)get(e, kAXWindowsAttribute)) walk((__bridge AXUIElementRef)w, 0); }
   if (dump) return 0;
   if (!hit) { printf("no element %s\n", a[2]); return 1; }

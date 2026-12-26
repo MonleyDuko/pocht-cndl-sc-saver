@@ -7,6 +7,7 @@ CANDELA_ZIP="$PWD/../mac/build/CandelaASCII.saver.zip" CANDELA_QUIET=1 bash ../i
 if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then open "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"; else open "x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension"; fi
 sleep 10
 /tmp/ax press "Screen Saver"; sleep 5
+/tmp/ax scroll 620 520; sleep 2
 for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sleep 4
 /tmp/ax press "Candela ASCII" || /tmp/ax click "Candela ASCII"; sleep 7; shot picked; procs
 /tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
