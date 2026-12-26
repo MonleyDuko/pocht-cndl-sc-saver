@@ -13,4 +13,6 @@ for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sl
 /tmp/ax scroll 620 520; sleep 1; /tmp/ax click "Candela ASCII"; sleep 7; shot picked; procs
 /tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
 try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|AXWindow|OK|Cancel|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
-again() { log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | sed 's/com.apple.ScreenSaver.Engine/E/g' | cut -c1-400 | grep -v 'log run' | grep -v ' frame view' | tail -90
+back() { /tmp/ax press "Done"; sleep 4; echo "== left the window, then: $KILL"; [ -n "$KILL" ] && pkill -f "$KILL"; sleep 2; procs; /tmp/ax press "Screen Saver"; sleep 6; }
+if [ "$FIRST" = no ]; then back; fi
+try 1 "Cancel"; back; try 2 "Cancel"; back; try 3 "Cancel"

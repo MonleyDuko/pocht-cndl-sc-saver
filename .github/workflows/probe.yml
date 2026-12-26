@@ -7,14 +7,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { v: minimal, src: ../probe/min.m, x: "" }
-          - { v: bare, src: CandelaView.m, x: "-DVARIANT=2" }
-          - { v: close, src: CandelaView.m, x: "-DVARIANT=3" }
-          - { v: deaf, src: CandelaView.m, x: "-DVARIANT=4" }
+          - { v: saver, kill: legacyScreenSaver }
+          - { v: settings, kill: "Wallpaper.appex" }
+          - { v: first, kill: "", first: "no" }
     name: ${{ matrix.v }}
     runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: SRC="${{ matrix.src }}" X="${{ matrix.x }}" bash mac/build.sh
-      - run: bash probe/run.sh
+      - run: SRC=../probe/min.m bash mac/build.sh
+      - run: KILL="${{ matrix.kill }}" FIRST="${{ matrix.first }}" bash probe/run.sh
