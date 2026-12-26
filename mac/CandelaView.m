@@ -81,15 +81,8 @@ static void musicStart(const Settings *s) {
   gain = 0; goal = loudness(s->volume); waiting = PIECES;
   for (int i = 0; i < PIECES; i++) { AudioQueueBufferRef b; if (AudioQueueAllocateBuffer(queue, PIECE * 8, &b)) continue; memset(b->mAudioData, 0, PIECE * 8); b->mAudioDataByteSize = PIECE * 8; AudioQueueEnqueueBuffer(queue, b, 0, NULL); }
   if (AudioQueueStart(queue, NULL)) { AudioQueueDispose(queue, true); queue = NULL; }
-#ifdef PROBE
-  NSLog(@"CandelaASCII: music on %d demo %d", queue != NULL, demoSound);
-#endif
 }
-static void musicStop(void) { if (!queue) return;
-#ifdef PROBE
-  NSLog(@"CandelaASCII: music off");
-#endif
-  AudioQueueRef q = queue; queue = NULL; AudioQueueStop(q, true); AudioQueueDispose(q, true); }
+static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue = NULL; AudioQueueStop(q, true); AudioQueueDispose(q, true); }
 
 // ---- picture ----
 @interface CandelaAsciiView : ScreenSaverView <NSTableViewDataSource, NSTableViewDelegate>
