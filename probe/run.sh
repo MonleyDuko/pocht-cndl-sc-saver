@@ -15,6 +15,8 @@ for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sl
 try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|OK|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
 again() { osascript -e 'quit app "System Settings"'; sleep 4; echo "== settings closed"; procs; open "x-apple.systempreferences:com.apple.$P-Settings.extension"; sleep 6; /tmp/ax press "Screen Saver"; sleep 4; }
 P=ScreenSaver; [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && P=Wallpaper
-try 1 "Отмена"; try 2 "OK"; again; try 3 "Отмена"; again; try 4 "Отмена"; try 5 "OK"
-open -a ScreenSaverEngine; sleep 7; shot saver; procs; /tmp/ax wake; sleep 4; try 6 "OK"
+other() { /tmp/ax click "Random"; sleep 5; echo "== another saver"; procs; /tmp/ax click "Candela ASCII"; sleep 5; }
+back() { /tmp/ax press "Done"; sleep 5; echo "== left the window"; procs; /tmp/ax press "Screen Saver"; sleep 5; }
+try 1 "Отмена"; back; try 2 "OK"; back; try 3 "Отмена"; back; /tmp/ax scroll 620 520; /tmp/ax press "Show All: Other"; sleep 2; /tmp/ax scroll 620 520; sleep 1; other; try 4 "Отмена"
+open -a ScreenSaverEngine; sleep 7; shot saver; procs; /tmp/ax wake; sleep 4; try 5 "OK"
 log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | sed 's/com.apple.ScreenSaver.Engine/E/g' | cut -c1-400 | grep -v 'log run' | grep -v ' frame view' | tail -90

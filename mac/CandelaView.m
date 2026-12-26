@@ -203,12 +203,21 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
     (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0, CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType), running, queue != NULL, [e componentsJoinedByString:@","]);
 }
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
+// System Settings keeps the process of the small preview after its window is left, and on macOS 27 the options of a second preview in it never appear:
+// when nothing is shown or asked for any more, end the process; the next preview gets a new one.
+static int asks;
+static void leaveSoon(void) {
+  int mine = ++asks; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (mine == asks && !running && !saverOn && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) { os_log(OS_LOG_DEFAULT, "CandelaASCII: nothing to show, leaving"); exit(0); }
+  });
+}
 - (void)startAnimation {
+  asks++;
   [super startAnimation]; [self note:"start"]; if (active) return;
   active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
 }
 - (void)stopAnimation {
-  [super stopAnimation]; [self note:"stop"]; if (!active) return;
+  [super stopAnimation]; [self note:"stop"]; leaveSoon(); if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
   picture.contents = nil; [self freeAll];
@@ -246,6 +255,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
   NSMutableArray *r = [NSMutableArray array]; CGFloat x = 20; for (NSString *s in names) { NSButton *b = [NSButton radioButtonWithTitle:s target:self action:a]; [b sizeToFit]; b.frame = NSMakeRect(x, y, b.frame.size.width + 4, 20); x += b.frame.size.width + 14; [v addSubview:b]; [r addObject:b]; } return r;
 }
 - (NSWindow *)configureSheet {
+  asks++;
   os_log(OS_LOG_DEFAULT, "CandelaASCII: options asked, view %{public}p, sheet %{public}p", self, sheet);
   edit = loadSettings();
   if (!sheet) {
