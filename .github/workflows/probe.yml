@@ -6,14 +6,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { v: saver, kill: legacyScreenSaver }
-          - { v: settings, kill: "Wallpaper.appex" }
-          - { v: first, kill: "", first: "no" }
-    name: ${{ matrix.v }}
-    runs-on: macos-26
+        os: [macos-26, macos-15]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: SRC=../probe/min.m bash mac/build.sh
-      - run: KILL="${{ matrix.kill }}" FIRST="${{ matrix.first }}" bash probe/run.sh
+      - run: X=-DPROBE bash mac/build.sh
+      - run: bash probe/run.sh

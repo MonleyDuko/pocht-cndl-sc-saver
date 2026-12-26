@@ -20,7 +20,7 @@ int main(int n, char **a) { @autoreleasepool {
     return 0;
   }
   if ([mode isEqual:@"sheet"]) {
-    NSWindow *w = [v configureSheet]; [w layoutIfNeeded]; [w display]; NSView *c = w.contentView; NSBitmapImageRep *r = [c bitmapImageRepForCachingDisplayInRect:c.bounds]; [c cacheDisplayInRect:c.bounds toBitmapImageRep:r]; return png(r, arg) ? 0 : 6;
+    [v configureSheet]; NSWindow *w = [v valueForKey:@"panel"]; [w layoutIfNeeded]; [w display]; NSView *c = w.contentView; NSBitmapImageRep *r = [c bitmapImageRepForCachingDisplayInRect:c.bounds]; [c cacheDisplayInRect:c.bounds toBitmapImageRep:r]; return png(r, arg) ? 0 : 6;
   }
   NSWindow *w = [[NSWindow alloc] initWithContentRect:full styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO]; w.level = NSScreenSaverWindowLevel; w.contentView = v; [w makeKeyAndOrderFront:nil]; [v startAnimation];
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(arg.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [v stopAnimation]; [v startAnimation]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [v stopAnimation]; printf("window ok\n"); exit(0); }); });

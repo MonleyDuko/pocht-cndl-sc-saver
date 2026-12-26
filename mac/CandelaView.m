@@ -6,10 +6,6 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Metal/Metal.h>
 #include <stdatomic.h>
-#ifndef VARIANT
-#define VARIANT 0
-#endif
-#include <os/log.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -89,26 +85,24 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   id<MTLDevice> gpu; id<MTLCommandQueue> commands; id<MTLRenderPipelineState> prog[3]; id<MTLSamplerState> sharp, smooth, letters;
   id<MTLTexture> tex[T_COUNT], ta, tb, out[3]; IOSurfaceRef surface[3];
   int w, h, cw, ch, cols, rows, turn, busy, life, frames; BOOL broken, active; Settings set; CALayer *picture;
-  NSWindow *sheet; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
+  NSWindow *sheet; NSPanel *panel; NSArray<NSNumber *> *under; NSTimer *watch; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
 }
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
   if (!(self = [super initWithFrame:frame isPreview:preview])) return nil;
-  if (VARIANT == 2) { set = loadSettings(); return self; }
   self.animationTimeInterval = 1.0 / 60; self.wantsLayer = YES; self.layer.backgroundColor = NSColor.blackColor.CGColor;
   picture = [CALayer layer]; picture.actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null }; picture.backgroundColor = NSColor.blackColor.CGColor;
   picture.transform = CATransform3DMakeScale(1, -1, 1); [self.layer addSublayer:picture]; set = loadSettings();                       // the first row of a picture is its bottom, as in the browser
-  if (VARIANT == 4) return self;
   NSDistributedNotificationCenter *n = NSDistributedNotificationCenter.defaultCenter;
   [n addObserver:self selector:@selector(willStop:) name:@"com.apple.screensaver.willstop" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   for (NSString *k in @[ @"didstart", @"willstop", @"didstop", @"willstart" ]) [n addObserver:self selector:@selector(heard:) name:[@"com.apple.screensaver." stringByAppendingString:k] object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   return self;
 }
-- (void)heard:(NSNotification *)n { 
-  [self note:n.name.UTF8String]; BOOL on = [n.name hasSuffix:@"start"]; if (on == saverOn) return;                  // every view hears it
+- (void)heard:(NSNotification *)n {
+  BOOL on = [n.name hasSuffix:@"start"]; if (on == saverOn) return;                  // every view hears it
   saverOn = on; if (on) return;
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
-- (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [self freeAll]; }
+- (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [watch invalidate]; [panel close]; [self freeAll]; }
 - (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)r { [NSColor.blackColor set]; NSRectFill(r); }
 
@@ -202,25 +196,23 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 
 // ---- life ----
-- (void)note:(const char *)what {                                    // for `log show`: what the system does with this view
-  NSMutableArray *e = [NSMutableArray array]; for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier.lowercaseString containsString:@"screensaver"]) [e addObject:a.bundleIdentifier];
-  os_log(OS_LOG_DEFAULT, "CandelaASCII: %{public}s view %{public}p preview %d size %{public}@ level %ld visible %d idle %.1f running %d music %d engines %{public}@", what, self, self.isPreview, NSStringFromSize(self.bounds.size), (long)self.window.level,
-    (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0, CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType), running, queue != NULL, [e componentsJoinedByString:@","]);
-}
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
 - (void)startAnimation {
-  [super startAnimation]; [self note:"start"]; if (active) return;
+  [super startAnimation]; if (active) return;
   active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
+#ifdef PROBE
+  NSLog(@"CandelaASCII: start %@ level %ld sound %d on %d", NSStringFromSize(self.bounds.size), (long)self.window.level, set.sound, saverOn);
+#endif
 }
 - (void)stopAnimation {
-  [super stopAnimation]; [self note:"stop"]; if (!active) return;
+  [super stopAnimation]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
   picture.contents = nil; [self freeAll];
 }
 // Since macOS 14 the system often leaves the view running behind the desktop: stop by ourselves, then end the empty host process.
 - (void)willStop:(NSNotification *)n {
-  [self note:"willstop"]; (void)n; if (!active || ![self coversScreen]) return;
+  (void)n; if (!active || ![self coversScreen]) return;
   goal = 0; __weak CandelaAsciiView *me = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
     [me stopAnimation]; if (!running && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) exit(0);
@@ -230,7 +222,11 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (!active || broken || self.bounds.size.width < 8) return;
   double k = self.window.backingScaleFactor ?: 1; k = MIN(k, MAX(1.0, 1600 / self.bounds.size.height));      // enough for the characters, easy for the fans
   if (![self prepare:NSMakeSize(round(self.bounds.size.width * k), round(self.bounds.size.height * k))]) return;
-  if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); [self note:"music"]; }
+  if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set);
+#ifdef PROBE
+    NSLog(@"CandelaASCII: music asked, sound %d", set.sound);
+#endif
+  }
   if (!saverOn && self.window.level < 0 && frames) return;         // a hidden copy: one picture is enough, no work for the GPU
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
@@ -239,7 +235,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 - (void)show:(id)frame life:(int)mine error:(NSError *)e {
   if (mine != life) return;                                      // stopped or resized meanwhile
-  busy = 0; if (!(frames++ % 300)) [self note:"frame"]; if (e) { NSLog(@"CandelaASCII: %@", e); return; }
+  busy = 0; frames++; if (e) { NSLog(@"CandelaASCII: %@", e); return; }
   picture.contents = frame;
 }
 
@@ -250,11 +246,14 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
 - (NSArray<NSButton *> *)radios:(NSArray<NSString *> *)names y:(CGFloat)y to:(SEL)a in:(NSView *)v {
   NSMutableArray *r = [NSMutableArray array]; CGFloat x = 20; for (NSString *s in names) { NSButton *b = [NSButton radioButtonWithTitle:s target:self action:a]; [b sizeToFit]; b.frame = NSMakeRect(x, y, b.frame.size.width + 4, 20); x += b.frame.size.width + 14; [v addSubview:b]; [r addObject:b]; } return r;
 }
+// Since macOS 26 System Settings shows the sheet of a saver only until its screen saver window has been closed once; later sheets never reach the screen.
+// So the system gets an empty sheet, which is ended at once, and the options are a panel of their own (the way ASCII Reef does it, github.com/a0s/ascii-reef).
 - (NSWindow *)configureSheet {
-  os_log(OS_LOG_DEFAULT, "CandelaASCII: options asked, view %{public}p, sheet %{public}p", self, sheet);
   edit = loadSettings();
   if (!sheet) {
-    sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 530) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES]; sheet.releasedWhenClosed = NO; sheet.title = @"Candela ASCII"; NSView *v = sheet.contentView;
+    sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1, 1) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES]; sheet.releasedWhenClosed = NO; sheet.alphaValue = 0; sheet.hasShadow = NO; sheet.ignoresMouseEvents = YES;
+    panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 420, 530) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    panel.releasedWhenClosed = NO; panel.hidesOnDeactivate = NO; panel.title = @"Candela ASCII"; NSView *v = panel.contentView;
     label(@"Появление логотипа", 20, 496, 380, v); logoB = [self radios:@[ @"Пятно света", @"Полёт" ] y:472 to:@selector(pickLogo:) in:v];
     label(@"Переход между сценами", 20, 442, 380, v); moveB = [self radios:@[ @"Кроссдиссолв", @"Дождь", @"Чёрный дождь" ] y:418 to:@selector(pickMove:) in:v];
     label(@"Чёрные символы", 20, 388, 120, v); blackS = [NSSlider sliderWithValue:0 minValue:0 maxValue:90 target:self action:@selector(slide:)]; blackS.frame = NSMakeRect(145, 385, 200, 24); [v addSubview:blackS]; blackT = label(@"", 355, 388, 50, v);
@@ -266,18 +265,34 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
     volS = [NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(slide:)]; volS.frame = NSMakeRect(145, 74, 200, 24); [v addSubview:volS]; volT = label(@"", 355, 77, 50, v);
     NSButton *cancel = [self button:@"Отмена" x:200 y:18 w:100 to:@selector(cancel:) in:v]; cancel.keyEquivalent = @"\e"; NSButton *ok = [self button:@"OK" x:304 y:18 w:100 to:@selector(ok:) in:v]; ok.keyEquivalent = @"\r";
   }
-  [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; blackS.integerValue = edit.black; volS.integerValue = edit.volume; [self showEdit]; [self showAnyway:++asked]; return sheet;
+  [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; blackS.integerValue = edit.black; volS.integerValue = edit.volume; [self showEdit];
+  if (!panel.visible) under = settingsWindows(); [self endSheet:12 asked:++asked]; return sheet;
 }
-// Since macOS 26 System Settings shows the options only until its screen saver window is closed once; after that it asks for them and never puts them on the screen.
-// Then show the same window by ourselves.
-- (void)showAnyway:(int)mine {
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    NSWindow *p = self->sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options visible %d occl %d, parent %{public}@ visible %d occl %d frame %{public}@ alpha %.1f view window %{public}@ vis %d", self->sheet.visible, (int)self->sheet.occlusionState, p, p.visible, (int)p.occlusionState, NSStringFromRect(p.frame), p.alphaValue, self.window, (int)self.window.occlusionState);
-    if (VARIANT || mine != self->asked || (p.occlusionState & NSWindowOcclusionStateVisible) || (self->sheet.occlusionState & NSWindowOcclusionStateVisible)) return;
-    if (p) [p endSheet:self->sheet]; [self->sheet orderOut:nil];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; self->sheet.level = NSFloatingWindowLevel; [self->sheet center]; [NSApp activateIgnoringOtherApps:YES]; [self->sheet makeKeyAndOrderFront:nil];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ os_log(OS_LOG_DEFAULT, "CandelaASCII: own window visible %d occl %d number %ld policy %ld", self->sheet.visible, (int)self->sheet.occlusionState, (long)self->sheet.windowNumber, (long)NSApp.activationPolicy); });
+static NSArray<NSNumber *> *settingsWindows(void) {                // numbers of the windows of System Settings, front to back
+  NSMutableArray *r = [NSMutableArray array]; pid_t pid = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"].firstObject.processIdentifier; if (!pid) return r;
+  for (NSDictionary *w in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)))
+    if ([w[(id)kCGWindowOwnerPID] intValue] == pid && ![w[(id)kCGWindowLayer] intValue]) [r addObject:w[(id)kCGWindowNumber]];
+  return r;
+}
+- (void)endSheet:(int)tries asked:(int)mine {                      // the panel would open under System Settings while the sheet is still there
+  __weak CandelaAsciiView *me = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 20), dispatch_get_main_queue(), ^{
+    CandelaAsciiView *v = me; if (!v || mine != v->asked) return;
+    NSWindow *p = v->sheet.sheetParent; if (p) { [p endSheet:v->sheet]; [v->sheet orderOut:nil]; } else if (tries) { [v endSheet:tries - 1 asked:mine]; return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{ CandelaAsciiView *u = me; if (u && mine == u->asked) [u openPanel]; });
   });
+}
+- (void)openPanel {
+  if (!panel.visible) {
+    NSScreen *s = NSScreen.mainScreen; for (NSScreen *x in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation, x.frame)) s = x;
+    NSRect a = s.visibleFrame, f = panel.frame; [panel setFrameOrigin:NSMakePoint(round(NSMidX(a) - f.size.width / 2), round(NSMidY(a) - f.size.height / 2))];
+    __weak CandelaAsciiView *me = self; [watch invalidate];        // nobody tells us that System Settings or its screen saver window was closed
+    watch = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+      CandelaAsciiView *v = me; if (!v || !v->panel.visible) { [t invalidate]; return; }
+      if (![[NSSet setWithArray:v->under] isSubsetOfSet:[NSSet setWithArray:settingsWindows()]]) [v close];
+    }];
+  }
+  [panel orderFrontRegardless]; [panel makeKeyWindow];
 }
 - (void)showEdit {
   for (NSButton *b in logoB) b.state = (int)[logoB indexOfObject:b] == edit.intro; for (NSButton *b in moveB) b.state = (int)[moveB indexOfObject:b] == edit.rain; soundB.state = edit.sound;
@@ -294,9 +309,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return PLACES; }
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; (void)c; return [NSTextField labelWithString:[NSString stringWithFormat:@"%ld.  %@", (long)r + 1, NAMES[edit.order[r]]]]; }
 - (void)tableViewSelectionDidChange:(NSNotification *)n { (void)n; [self showEdit]; }
-- (void)close {
-  if (VARIANT == 3) { NSWindow *q = sheet; [NSApp endSheet:q]; [q orderOut:nil]; sheet = nil; return; }
-  NSWindow *p = sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options closed, parent %{public}@, modal %{public}@", p, NSApp.modalWindow); if (p) [p endSheet:sheet]; else [sheet close]; }
+- (void)close { [watch invalidate]; watch = nil; [panel close]; }
 - (void)cancel:(id)s { (void)s; [self close]; }
 - (void)ok:(id)s { (void)s; saveSettings(edit); set = loadSettings(); if (active) clock0 = CACurrentMediaTime(); [self close]; }
 @end
