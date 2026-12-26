@@ -3,7 +3,7 @@ on: { push: { branches: ["claude/**"] } }
 permissions: { contents: read }
 jobs:
   options:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

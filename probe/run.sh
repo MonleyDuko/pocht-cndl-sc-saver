@@ -12,11 +12,12 @@ ls -la ~/Library/Screen\ Savers
 for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sleep 4
 /tmp/ax scroll 620 520; sleep 1; /tmp/ax click "Candela ASCII"; sleep 7; shot picked; procs
 /tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
-try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|OK|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
+try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|AXWindow|OK|Cancel|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
 again() { osascript -e 'quit app "System Settings"'; sleep 4; echo "== settings closed"; procs; open "x-apple.systempreferences:com.apple.$P-Settings.extension"; sleep 6; /tmp/ax press "Screen Saver"; sleep 4; }
 P=ScreenSaver; [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] && P=Wallpaper
-other() { /tmp/ax click "Random"; sleep 5; echo "== another saver"; procs; /tmp/ax click "Candela ASCII"; sleep 5; }
-back() { /tmp/ax press "Done"; sleep 5; echo "== left the window"; procs; /tmp/ax press "Screen Saver"; sleep 5; }
-try 1 "Отмена"; back; try 2 "OK"; back; try 3 "Отмена"; back; /tmp/ax scroll 620 520; /tmp/ax press "Show All: Other"; sleep 2; /tmp/ax scroll 620 520; sleep 1; other; try 4 "Отмена"
-open -a ScreenSaverEngine; sleep 7; shot saver; procs; /tmp/ax wake; sleep 4; try 5 "OK"
+back() { /tmp/ax press "Done"; sleep 4; echo "== left the window"; /tmp/ax press "Screen Saver"; sleep 5; }
+try 1 "Отмена"; back; try 2 "OK"; try 3 "Отмена"; back; try 4 "Отмена"
+osascript -e 'quit app "System Settings"'; sleep 3; open "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"; sleep 6; /tmp/ax press "Screen Saver"; sleep 4
+/tmp/ax scroll 620 520; /tmp/ax press "Show All: Other"; sleep 2; /tmp/ax scroll 620 520; sleep 1; /tmp/ax click "Message"; sleep 5
+echo "== a saver by Apple"; try 11 "Cancel"; back; try 12 "Cancel"
 log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | sed 's/com.apple.ScreenSaver.Engine/E/g' | cut -c1-400 | grep -v 'log run' | grep -v ' frame view' | tail -90

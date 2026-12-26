@@ -86,7 +86,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   id<MTLDevice> gpu; id<MTLCommandQueue> commands; id<MTLRenderPipelineState> prog[3]; id<MTLSamplerState> sharp, smooth, letters;
   id<MTLTexture> tex[T_COUNT], ta, tb, out[3]; IOSurfaceRef surface[3];
   int w, h, cw, ch, cols, rows, turn, busy, life, frames; BOOL broken, active; Settings set; CALayer *picture;
-  NSWindow *sheet; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
+  NSWindow *sheet; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
 }
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
   if (!(self = [super initWithFrame:frame isPreview:preview])) return nil;
@@ -203,21 +203,12 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
     (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0, CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType), running, queue != NULL, [e componentsJoinedByString:@","]);
 }
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
-// System Settings keeps the process of the small preview after its window is left, and on macOS 27 the options of a second preview in it never appear:
-// when nothing is shown or asked for any more, end the process; the next preview gets a new one.
-static int asks;
-static void leaveSoon(void) {
-  int mine = ++asks; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    if (mine == asks && !running && !saverOn && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) { os_log(OS_LOG_DEFAULT, "CandelaASCII: nothing to show, leaving"); exit(0); }
-  });
-}
 - (void)startAnimation {
-  asks++;
   [super startAnimation]; [self note:"start"]; if (active) return;
   active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
 }
 - (void)stopAnimation {
-  [super stopAnimation]; [self note:"stop"]; leaveSoon(); if (!active) return;
+  [super stopAnimation]; [self note:"stop"]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
   picture.contents = nil; [self freeAll];
@@ -255,7 +246,6 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
   NSMutableArray *r = [NSMutableArray array]; CGFloat x = 20; for (NSString *s in names) { NSButton *b = [NSButton radioButtonWithTitle:s target:self action:a]; [b sizeToFit]; b.frame = NSMakeRect(x, y, b.frame.size.width + 4, 20); x += b.frame.size.width + 14; [v addSubview:b]; [r addObject:b]; } return r;
 }
 - (NSWindow *)configureSheet {
-  asks++;
   os_log(OS_LOG_DEFAULT, "CandelaASCII: options asked, view %{public}p, sheet %{public}p", self, sheet);
   edit = loadSettings();
   if (!sheet) {
@@ -271,7 +261,18 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
     volS = [NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(slide:)]; volS.frame = NSMakeRect(145, 74, 200, 24); [v addSubview:volS]; volT = label(@"", 355, 77, 50, v);
     NSButton *cancel = [self button:@"Отмена" x:200 y:18 w:100 to:@selector(cancel:) in:v]; cancel.keyEquivalent = @"\e"; NSButton *ok = [self button:@"OK" x:304 y:18 w:100 to:@selector(ok:) in:v]; ok.keyEquivalent = @"\r";
   }
-  [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; blackS.integerValue = edit.black; volS.integerValue = edit.volume; [self showEdit]; return sheet;
+  [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; blackS.integerValue = edit.black; volS.integerValue = edit.volume; [self showEdit]; [self showAnyway:++asked]; return sheet;
+}
+// Since macOS 26 System Settings shows the options only until its screen saver window is closed once; after that it asks for them and never puts them on the screen.
+// Then show the same window by ourselves.
+- (void)showAnyway:(int)mine {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    NSWindow *p = self->sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options visible %d occl %d, parent %{public}@ visible %d occl %d frame %{public}@ alpha %.1f view window %{public}@ vis %d", self->sheet.visible, (int)self->sheet.occlusionState, p, p.visible, (int)p.occlusionState, NSStringFromRect(p.frame), p.alphaValue, self.window, (int)self.window.occlusionState);
+    if (mine != self->asked || (p.occlusionState & NSWindowOcclusionStateVisible) || (self->sheet.occlusionState & NSWindowOcclusionStateVisible)) return;
+    if (p) [p endSheet:self->sheet]; [self->sheet orderOut:nil];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; self->sheet.level = NSFloatingWindowLevel; [self->sheet center]; [NSApp activateIgnoringOtherApps:YES]; [self->sheet makeKeyAndOrderFront:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ os_log(OS_LOG_DEFAULT, "CandelaASCII: own window visible %d occl %d number %ld policy %ld", self->sheet.visible, (int)self->sheet.occlusionState, (long)self->sheet.windowNumber, (long)NSApp.activationPolicy); });
+  });
 }
 - (void)showEdit {
   for (NSButton *b in logoB) b.state = (int)[logoB indexOfObject:b] == edit.intro; for (NSButton *b in moveB) b.state = (int)[moveB indexOfObject:b] == edit.rain; soundB.state = edit.sound;
