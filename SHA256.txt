@@ -1,0 +1,2 @@
+4d879e0b8200e81fcf616f70fe47099858e1208cfd7250ecfb39aef25091195a  CandelaASCII.pkg
+dd9cdaa7daddf602801e91b53d8e9c4e15ab26ffeab4e1bc6463f29f37d8cc78  CandelaASCII.saver.zip
