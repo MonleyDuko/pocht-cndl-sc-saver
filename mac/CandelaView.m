@@ -203,9 +203,6 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (void)startAnimation {
   [super startAnimation]; if (active) return;
   active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
-#ifdef PROBE
-  NSLog(@"CandelaASCII: start %@ level %ld sound %d on %d", NSStringFromSize(self.bounds.size), (long)self.window.level, set.sound, saverOn);
-#endif
 }
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
@@ -225,11 +222,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (!active || broken || self.bounds.size.width < 8) return;
   double k = self.window.backingScaleFactor ?: 1; k = MIN(k, MAX(1.0, 1600 / self.bounds.size.height));      // enough for the characters, easy for the fans
   if (![self prepare:NSMakeSize(round(self.bounds.size.width * k), round(self.bounds.size.height * k))]) return;
-  if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set);
-#ifdef PROBE
-    NSLog(@"CandelaASCII: music asked, sound %d", set.sound);
-#endif
-  }
+  if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); }
   if (justLooking() && self.window.level < 0 && frames && !settingsInFront()) return;   // a hidden copy: one picture is enough; System Settings shows it as the preview
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
