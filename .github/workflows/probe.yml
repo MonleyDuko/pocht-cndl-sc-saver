@@ -8,9 +8,9 @@ jobs:
       matrix:
         include:
           - { v: minimal, src: ../probe/min.m, x: "" }
-          - { v: bare, src: CandelaView.m, x: "-DV=2" }
-          - { v: close, src: CandelaView.m, x: "-DV=3" }
-          - { v: deaf, src: CandelaView.m, x: "-DV=4" }
+          - { v: bare, src: CandelaView.m, x: "-DVARIANT=2" }
+          - { v: close, src: CandelaView.m, x: "-DVARIANT=3" }
+          - { v: deaf, src: CandelaView.m, x: "-DVARIANT=4" }
     name: ${{ matrix.v }}
     runs-on: macos-26
     timeout-minutes: 15
