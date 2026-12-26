@@ -5,8 +5,12 @@ shot() { screencapture -x /tmp/s.png; sips -Z 1000 -s format jpeg -s formatOptio
 procs() { ps axo pid,etime,command | grep -i "screensaver" | grep -v grep | cut -c1-170; }
 CANDELA_ZIP="$PWD/../mac/build/CandelaASCII.saver.zip" CANDELA_QUIET=1 bash ../install.sh
 if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then open "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"; else open "x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension"; fi
-sleep 12; shot start; /tmp/ax dump | head -300
-for s in "Screen Saver"; do /tmp/ax press "$s"; done; sleep 5; shot opened; /tmp/ax dump | head -400; procs
-/tmp/ax click "Candela ASCII"; sleep 6; shot picked; procs
-for i in 1 2 3; do echo "== options $i"; /tmp/ax press "Options"; sleep 4; shot "options$i"; /tmp/ax dump | grep -iE "sheet|OK|Отмена|Options" ; /tmp/ax press "Отмена" || /tmp/ax press "OK"; sleep 3; procs; done
-log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII" OR (process CONTAINS "legacyScreenSaver" AND (messageType == error OR messageType == fault))' --style compact 2>/dev/null | cut -c1-300 | tail -60
+sleep 10
+/tmp/ax press "Screen Saver"; sleep 5
+for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sleep 4
+/tmp/ax press "Candela ASCII" || /tmp/ax click "Candela ASCII"; sleep 7; shot picked; procs
+/tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
+try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|OK|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
+try 1 "Отмена"; try 2 "Отмена"; try 3 "OK"; try 4 "OK"
+echo "== after the saver has run"; open -a ScreenSaverEngine; sleep 8; procs; killall ScreenSaverEngine; sleep 4; procs; try 5 "Отмена"; try 6 "Отмена"
+log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | cut -c1-300 | tail -60
