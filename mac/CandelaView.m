@@ -187,20 +187,25 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 
 // ---- life ----
+- (void)note:(const char *)what {                                    // for `log show`: what the system does with this view
+  NSMutableArray *e = [NSMutableArray array]; for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier.lowercaseString containsString:@"screensaver"]) [e addObject:a.bundleIdentifier];
+  os_log(OS_LOG_DEFAULT, "CandelaASCII: %{public}s view %{public}p preview %d size %{public}@ level %ld visible %d idle %.1f running %d music %d engines %{public}@", what, self, self.isPreview, NSStringFromSize(self.bounds.size), (long)self.window.level,
+    (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0, CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType), running, queue != NULL, [e componentsJoinedByString:@","]);
+}
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
 - (void)startAnimation {
-  [super startAnimation]; if (active) return;
+  [super startAnimation]; [self note:"start"]; if (active) return;
   active = YES; set = loadSettings(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
 }
 - (void)stopAnimation {
-  [super stopAnimation]; if (!active) return;
+  [super stopAnimation]; [self note:"stop"]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
   picture.contents = nil; [self freeAll];
 }
 // Since macOS 14 the system often leaves the view running behind the desktop: stop by ourselves, then end the empty host process.
 - (void)willStop:(NSNotification *)n {
-  (void)n; if (!active || ![self coversScreen]) return;
+  [self note:"willstop"]; (void)n; if (!active || ![self coversScreen]) return;
   goal = 0; __weak CandelaAsciiView *me = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
     [me stopAnimation]; if (!running && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) exit(0);
@@ -210,7 +215,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (!active || broken || self.bounds.size.width < 8) return;
   double k = self.window.backingScaleFactor ?: 1; k = MIN(k, MAX(1.0, 1600 / self.bounds.size.height));      // enough for the characters, easy for the fans
   if (![self prepare:NSMakeSize(round(self.bounds.size.width * k), round(self.bounds.size.height * k))]) return;
-  if (!owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); }
+  if (!owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); [self note:"music"]; }
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
   id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - clock0, 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;
@@ -218,7 +223,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 - (void)show:(id)frame life:(int)mine error:(NSError *)e {
   if (mine != life) return;                                      // stopped or resized meanwhile
-  busy = 0; frames++; if (e) { NSLog(@"CandelaASCII: %@", e); return; }
+  busy = 0; if (!(frames++ % 300)) [self note:"frame"]; if (e) { NSLog(@"CandelaASCII: %@", e); return; }
   picture.contents = frame;
 }
 
