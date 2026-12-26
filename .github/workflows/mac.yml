@@ -2,6 +2,7 @@ name: mac
 on:
   push:
     branches: [main, "try-*"]
+    paths-ignore: ["win/**", ".github/workflows/win.yml", "README.md"]
 permissions:
   contents: write
 jobs:
