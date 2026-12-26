@@ -1,0 +1,3 @@
+b3f0f1a851fefcb6969551787339c67cc8a21d886bba0abe5d1ecc94e745f0b0  NevskySvetASCII.pkg
+e08d416e02b57fee4eaf40f2b92c01e5a9d106b0cc032ea44a89681a3c71ea58  NevskySvetASCII.saver.zip
+df5c7a146952459a28855516806beac6e7ef74874c07f99e6de0bfd805be999e  install.sh
