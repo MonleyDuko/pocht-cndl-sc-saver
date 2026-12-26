@@ -6,6 +6,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Metal/Metal.h>
 #include <stdatomic.h>
+#include <os/log.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -229,6 +230,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
   NSMutableArray *r = [NSMutableArray array]; CGFloat x = 20; for (NSString *s in names) { NSButton *b = [NSButton radioButtonWithTitle:s target:self action:a]; [b sizeToFit]; b.frame = NSMakeRect(x, y, b.frame.size.width + 4, 20); x += b.frame.size.width + 14; [v addSubview:b]; [r addObject:b]; } return r;
 }
 - (NSWindow *)configureSheet {
+  os_log(OS_LOG_DEFAULT, "CandelaASCII: options asked, view %{public}p, sheet %{public}p", self, sheet);
   edit = loadSettings();
   if (!sheet) {
     sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 530) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES]; sheet.releasedWhenClosed = NO; sheet.title = @"Candela ASCII"; NSView *v = sheet.contentView;
@@ -260,7 +262,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return PLACES; }
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; (void)c; return [NSTextField labelWithString:[NSString stringWithFormat:@"%ld.  %@", (long)r + 1, NAMES[edit.order[r]]]]; }
 - (void)tableViewSelectionDidChange:(NSNotification *)n { (void)n; [self showEdit]; }
-- (void)close { NSWindow *p = sheet.sheetParent; if (p) [p endSheet:sheet]; else [sheet close]; }
+- (void)close { NSWindow *p = sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options closed, parent %{public}@, modal %{public}@", p, NSApp.modalWindow); if (p) [p endSheet:sheet]; else [sheet close]; }
 - (void)cancel:(id)s { (void)s; [self close]; }
 - (void)ok:(id)s { (void)s; saveSettings(edit); set = loadSettings(); if (active) clock0 = CACurrentMediaTime(); [self close]; }
 @end
