@@ -1,0 +1,19 @@
+name: win
+on:
+  push:
+    branches: [main]
+    paths: ["win/**", "shaders/**", "sound/**", "assets/**", ".github/workflows/win.yml"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 && sh win/build.sh
+      - name: Offer for download
+        run: |
+          mkdir out; cd out; cp ../win/build/CandelaASCII.scr .; zip -9 CandelaASCII-Windows.zip CandelaASCII.scr; rm CandelaASCII.scr; sha256sum *.zip > SHA256.txt; cat SHA256.txt
+          git init -q -b out; git config user.name ci; git config user.email ci@localhost; git add .; git commit -qm "Built from ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/download-win
