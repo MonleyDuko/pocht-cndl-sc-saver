@@ -13,6 +13,7 @@ for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sl
 /tmp/ax scroll 620 520; sleep 1; /tmp/ax click "Candela ASCII"; sleep 7; shot picked; procs
 /tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
 try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; /tmp/ax dump | grep -E "AXSheet|OK|Отмена|Options|Музыка"; /tmp/ax press "$2"; sleep 3; procs; }
-try 1 "Отмена"; try 2 "Отмена"; try 3 "OK"; try 4 "OK"
-echo "== after the saver has run"; open -a ScreenSaverEngine; sleep 8; procs; killall ScreenSaverEngine; sleep 4; procs; try 5 "Отмена"; try 6 "Отмена"
-log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | cut -c1-300 | tail -60
+try 1 "Отмена"
+echo "== the saver runs and is ended with the mouse"; open -a ScreenSaverEngine; sleep 7; procs; /tmp/ax wake; sleep 4; procs; shot ended; try 2 "Отмена"; try 3 "Отмена"
+echo "== started by idle time"; defaults -currentHost write com.apple.screensaver idleTime -int 20; killall cfprefsd; for i in 1 2 3 4 5 6 7 8 9; do sleep 8; pgrep -x ScreenSaverEngine && break; done; sleep 4; shot idle; procs; /tmp/ax wake; sleep 4; try 4 "OK"
+log show --last 4m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | sed 's/com.apple.ScreenSaver.Engine/E/g' | cut -c1-400 | grep -v 'log run' | grep -v ' frame view' | tail -90

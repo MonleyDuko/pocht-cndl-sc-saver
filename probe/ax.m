@@ -11,6 +11,7 @@ static void walk(AXUIElementRef e, int d) {
 }
 int main(int n, char **a) { @autoreleasepool {
   NSString *m = @(a[1]);
+  if ([m isEqual:@"wake"]) { for (int i = 0; i < 12; i++) { CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGPointMake(300 + i * 20, 300 + i * 9), 0); CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, 20); CGEventPost(kCGHIDEventTap, e); usleep(40000); } return 0; }
   if ([m isEqual:@"scroll"]) { CGPoint c = { atof(a[2]), atof(a[3]) }; CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, c, 0); CGEventPost(kCGHIDEventTap, e); usleep(200000); for (int i = 0; i < 30; i++) { e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -100); CGEventPost(kCGHIDEventTap, e); usleep(20000); } return 0; } dump = [m isEqual:@"dump"]; if (n > 2) want = @(a[2]); if (!AXIsProcessTrusted()) puts("NOT TRUSTED");
   for (NSString *id in @[ @"com.apple.systempreferences" ]) for (NSRunningApplication *r in [NSRunningApplication runningApplicationsWithBundleIdentifier:id]) { AXUIElementRef e = AXUIElementCreateApplication(r.processIdentifier); for (NSObject *w in (NSArray *)get(e, kAXWindowsAttribute)) walk((__bridge AXUIElementRef)w, 0); }
   if (dump) return 0;

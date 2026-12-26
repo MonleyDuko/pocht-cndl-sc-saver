@@ -91,8 +91,10 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   picture.transform = CATransform3DMakeScale(1, -1, 1); [self.layer addSublayer:picture]; set = loadSettings();                       // the first row of a picture is its bottom, as in the browser
   NSDistributedNotificationCenter *n = NSDistributedNotificationCenter.defaultCenter;
   [n addObserver:self selector:@selector(willStop:) name:@"com.apple.screensaver.willstop" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+  for (NSString *k in @[ @"didstart", @"willstop", @"didstop", @"willstart" ]) [n addObserver:self selector:@selector(heard:) name:[@"com.apple.screensaver." stringByAppendingString:k] object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   return self;
 }
+- (void)heard:(NSNotification *)n { [self note:n.name.UTF8String]; }
 - (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [self freeAll]; }
 - (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)r { [NSColor.blackColor set]; NSRectFill(r); }
