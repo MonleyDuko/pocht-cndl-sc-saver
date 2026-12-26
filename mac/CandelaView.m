@@ -56,6 +56,9 @@ static double clock0; static int running;
 // ---- is the screen saver really on? Since macOS 14 the system keeps hidden full-size copies of the view running while it is off ----
 static BOOL saverOn;
 static BOOL engineRuns(void) { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier isEqual:@"com.apple.ScreenSaver.Engine"]) return YES; return NO; }
+static BOOL justLooking(void) { return !saverOn && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]; }   // the small preview, or a hidden copy
+static BOOL settingsInFront(void) { return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqual:@"com.apple.systempreferences"]; }
+#define FIRST_SCENE 20                                             // seconds: the lantern of the first scene, as in thumbnail.png
 
 // ---- music: computed about 0.2 s ahead of the picture ----
 #define PIECE 2048
@@ -99,7 +102,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 - (void)heard:(NSNotification *)n {
   BOOL on = [n.name hasSuffix:@"start"]; if (on == saverOn) return;                  // every view hears it
-  saverOn = on; if (on) return;
+  saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
 - (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [watch invalidate]; [panel close]; [self freeAll]; }
@@ -199,7 +202,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
 - (void)startAnimation {
   [super startAnimation]; if (active) return;
-  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + 0.3;
+  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
 #ifdef PROBE
   NSLog(@"CandelaASCII: start %@ level %ld sound %d on %d", NSStringFromSize(self.bounds.size), (long)self.window.level, set.sound, saverOn);
 #endif
@@ -227,7 +230,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
     NSLog(@"CandelaASCII: music asked, sound %d", set.sound);
 #endif
   }
-  if (!saverOn && self.window.level < 0 && frames) return;         // a hidden copy: one picture is enough, no work for the GPU
+  if (justLooking() && self.window.level < 0 && frames && !settingsInFront()) return;   // a hidden copy: one picture is enough; System Settings shows it as the preview
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
   id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - clock0, 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;

@@ -14,7 +14,7 @@ for i in 1 2 3 4; do /tmp/ax press "Show All: Other" && break; sleep 5; done; sl
 /tmp/ax dump | grep -vE "com.apple|isRemote|AXOpaque" | tail -40
 try() { echo "== options $1"; /tmp/ax press "Options"; sleep 4; shot "options$1"; [ -n "$3" ] && /tmp/ax press "$3"; /tmp/ax dump | grep -E "AXSheet|AXWindow|OK|Отмена|Музыка"; /tmp/ax press "$2"; sleep 3; /tmp/ax dump | grep -c "Музыка"; }
 back() { /tmp/ax press "Done"; sleep 4; echo "== left the window"; /tmp/ax press "Screen Saver"; sleep 6; }
-try 1 "Отмена"; try 2 "Отмена"; back; try 3 "OK" "Музыка"; back; try 4 "Отмена"
+try 1 "Отмена"; back; try 2 "Отмена"
 echo "== options, then leave without closing them"; /tmp/ax press "Options"; sleep 3; osascript -e 'quit app "System Settings"'; sleep 3; shot quit
 open -a ScreenSaverEngine; sleep 7; shot saver; /tmp/ax wake; sleep 4; procs
 log show --last 5m --predicate 'eventMessage CONTAINS "CandelaASCII:"' --style compact 2>/dev/null | cut -c1-250 | grep -v 'log run' | tail -40
