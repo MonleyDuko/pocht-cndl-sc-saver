@@ -89,6 +89,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   id<MTLDevice> gpu; id<MTLCommandQueue> commands; id<MTLRenderPipelineState> prog[3]; id<MTLSamplerState> sharp, smooth, letters;
   id<MTLTexture> tex[T_COUNT], ta, tb, out[3]; IOSurfaceRef surface[3];
   int w, h, cw, ch, cols, rows, turn, busy, life, frames; BOOL broken, active; Settings set; CALayer *picture;
+  CandelaAsciiView *look; BOOL demo; double zero;                  // the live picture in the options is a view of its own with its own clock
   NSWindow *sheet; NSPanel *panel; NSArray<NSNumber *> *under; NSTimer *watch; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
 }
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
@@ -106,7 +107,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
-- (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [watch invalidate]; [panel close]; [self freeAll]; }
+- (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [watch invalidate]; [look stopAnimation]; [panel close]; [self freeAll]; }
 - (BOOL)isOpaque { return YES; }
 - (void)drawRect:(NSRect)r { [NSColor.blackColor set]; NSRectFill(r); }
 
@@ -203,13 +204,13 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
 // After "Options" System Settings makes a new copy for its preview and never starts it: give it at least one picture.
 - (void)viewDidMoveToWindow {
-  [super viewDidMoveToWindow]; if (!self.window || !justLooking()) return;
+  [super viewDidMoveToWindow]; if (demo || !self.window || !justLooking()) return;
   newest = self; __weak CandelaAsciiView *me = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ CandelaAsciiView *v = me; if (v && v.window && !v->active && justLooking()) { if (!running) clock0 = CACurrentMediaTime() - FIRST_SCENE; [v oneFrame]; } });
 }
 - (void)startAnimation {
   [super startAnimation]; if (active) return;
-  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (saverOn) picture.contents = nil; else newest = self; if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
+  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (saverOn) picture.contents = nil; else if (!demo) newest = self; if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
 }
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
@@ -234,7 +235,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (justLooking() && self.window.level < 0 && frames && (newest != self || !settingsInFront())) return;   // a hidden copy: one picture is enough; System Settings shows it as the preview
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
-  id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - clock0, 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;
+  id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - (demo ? zero : clock0), 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;
   [c addCompletedHandler:^(id<MTLCommandBuffer> done) { NSError *e = done.error; dispatch_async(dispatch_get_main_queue(), ^{ [me show:shown life:mine error:e]; }); }]; [c commit];
 }
 - (void)show:(id)frame life:(int)mine error:(NSError *)e {
@@ -256,8 +257,11 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
   edit = loadSettings();
   if (!sheet) {
     sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1, 1) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES]; sheet.releasedWhenClosed = NO; sheet.alphaValue = 0; sheet.hasShadow = NO; sheet.ignoresMouseEvents = YES;
-    panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 420, 530) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
-    panel.releasedWhenClosed = NO; panel.hidesOnDeactivate = NO; panel.title = @"Candela ASCII"; NSView *v = panel.contentView;
+    NSSize a = NSScreen.mainScreen.visibleFrame.size; CGFloat side = floor(MIN(1100, MAX(360, a.width - 460))), tall = floor(MIN(740, MAX(530, a.height - 70)));   // the live picture, left of the controls
+    panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, side + 420, tall) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    panel.releasedWhenClosed = NO; panel.hidesOnDeactivate = NO; panel.title = @"Candela ASCII"; panel.contentMinSize = NSMakeSize(780, 530);
+    look = [[CandelaAsciiView alloc] initWithFrame:NSMakeRect(0, 0, side, tall) isPreview:YES]; look->demo = YES; look.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; [panel.contentView addSubview:look];
+    NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(side, tall - 530, 420, 530)]; v.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin; [panel.contentView addSubview:v];
     label(@"Появление логотипа", 20, 496, 380, v); logoB = [self radios:@[ @"Пятно света", @"Полёт" ] y:472 to:@selector(pickLogo:) in:v];
     label(@"Переход между сценами", 20, 442, 380, v); moveB = [self radios:@[ @"Кроссдиссолв", @"Дождь", @"Чёрный дождь" ] y:418 to:@selector(pickMove:) in:v];
     label(@"Чёрные символы", 20, 388, 120, v); blackS = [NSSlider sliderWithValue:0 minValue:0 maxValue:90 target:self action:@selector(slide:)]; blackS.frame = NSMakeRect(145, 385, 200, 24); [v addSubview:blackS]; blackT = label(@"", 355, 388, 50, v);
@@ -292,28 +296,34 @@ static NSArray<NSNumber *> *settingsWindows(void) {                // numbers of
     NSRect a = s.visibleFrame, f = panel.frame; [panel setFrameOrigin:NSMakePoint(round(NSMidX(a) - f.size.width / 2), round(NSMidY(a) - f.size.height / 2))];
     __weak CandelaAsciiView *me = self; [watch invalidate];        // nobody tells us that System Settings or its screen saver window was closed
     watch = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
-      CandelaAsciiView *v = me; if (!v || !v->panel.visible) { [t invalidate]; return; }
+      CandelaAsciiView *v = me; if (!v || !v->panel.visible) { [t invalidate]; if (v) [v->look stopAnimation]; return; }
       if (![[NSSet setWithArray:v->under] isSubsetOfSet:[NSSet setWithArray:settingsWindows()]]) [v close];
     }];
   }
-  [panel orderFrontRegardless]; [panel makeKeyWindow];
+  [panel orderFrontRegardless]; [panel makeKeyWindow]; [look startAnimation]; [self look:FIRST_SCENE];
+}
+- (void)look:(double)t { look->set = edit; look->zero = CACurrentMediaTime() - t; }                          // the live picture goes on from second t
+- (void)lookAtChange:(BOOL)again {                                 // the change from the first scene to the second
+  float mids[PLACES]; cycle(&edit, mids); double len = mids[1] - mids[0], t = mids[0] + 0.14 * len, now = CACurrentMediaTime() - look->zero; look->set = edit; if (again || now < t || now > t + 0.7 * len) [self look:t];
 }
 - (void)showEdit {
   for (NSButton *b in logoB) b.state = (int)[logoB indexOfObject:b] == edit.intro; for (NSButton *b in moveB) b.state = (int)[moveB indexOfObject:b] == edit.rain; soundB.state = edit.sound;
   blackT.stringValue = [NSString stringWithFormat:@"%d %%", edit.black]; volT.stringValue = [NSString stringWithFormat:@"%d %%", edit.volume]; NSInteger r = table.selectedRow; up.enabled = r > 0; down.enabled = r >= 0 && r < PLACES - 1;
 }
-- (void)pickLogo:(NSButton *)b { edit.intro = (int)[logoB indexOfObject:b]; [self showEdit]; }
-- (void)pickMove:(NSButton *)b { edit.rain = (int)[moveB indexOfObject:b]; [self showEdit]; }
+- (void)pickLogo:(NSButton *)b { edit.intro = (int)[logoB indexOfObject:b]; [self showEdit]; [self look:0]; }
+- (void)pickMove:(NSButton *)b { edit.rain = (int)[moveB indexOfObject:b]; [self showEdit]; [self lookAtChange:YES]; }
 - (void)pickSound:(NSButton *)b { edit.sound = b.state == NSControlStateValueOn; }
-- (void)slide:(NSSlider *)s { if (s == blackS) { edit.black = (int)round(s.doubleValue / 5) * 5; edit.rain = 2; } else { edit.volume = (int)round(s.doubleValue / 5) * 5; edit.sound = 1; } [self showEdit]; }
+- (void)slide:(NSSlider *)s { if (s == blackS) { edit.black = (int)round(s.doubleValue / 5) * 5; edit.rain = 2; [self lookAtChange:NO]; } else { edit.volume = (int)round(s.doubleValue / 5) * 5; edit.sound = 1; } [self showEdit]; }
 - (void)move:(int)d { NSInteger r = table.selectedRow, to = r + d; if (r < 0 || to < 0 || to >= PLACES) return; int x = edit.order[r]; edit.order[r] = edit.order[to]; edit.order[to] = x; [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)to] byExtendingSelection:NO]; [table scrollRowToVisible:to]; [self showEdit]; }
 - (void)moveUp1:(id)s { (void)s; [self move:-1]; }
 - (void)moveDown1:(id)s { (void)s; [self move:1]; }
 - (void)resetOrder:(id)s { (void)s; for (int i = 0; i < PLACES; i++) edit.order[i] = i; [table reloadData]; [self showEdit]; }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return PLACES; }
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; (void)c; return [NSTextField labelWithString:[NSString stringWithFormat:@"%ld.  %@", (long)r + 1, NAMES[edit.order[r]]]]; }
-- (void)tableViewSelectionDidChange:(NSNotification *)n { (void)n; [self showEdit]; }
-- (void)close { [watch invalidate]; watch = nil; [panel close]; }
+- (void)tableViewSelectionDidChange:(NSNotification *)n {          // the live picture shows the chosen scene
+  (void)n; [self showEdit]; NSInteger r = table.selectedRow; float mids[PLACES]; cycle(&edit, mids); if (r >= 0) [self look:mids[r]];
+}
+- (void)close { [watch invalidate]; watch = nil; [look stopAnimation]; [panel close]; }
 - (void)cancel:(id)s { (void)s; [self close]; }
 - (void)ok:(id)s { (void)s; saveSettings(edit); set = loadSettings(); if (active) clock0 = CACurrentMediaTime(); [self close]; }
 @end
