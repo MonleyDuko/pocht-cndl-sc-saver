@@ -58,6 +58,7 @@ static BOOL saverOn;
 static BOOL engineRuns(void) { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier isEqual:@"com.apple.ScreenSaver.Engine"]) return YES; return NO; }
 static BOOL justLooking(void) { return !saverOn && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]; }   // the small preview, or a hidden copy
 static BOOL settingsInFront(void) { return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqual:@"com.apple.systempreferences"]; }
+static __weak id newest;                                           // of the hidden copies only the last one can be seen in System Settings
 #define FIRST_SCENE 20                                             // seconds: the lantern of the first scene, as in thumbnail.png
 
 // ---- music: computed about 0.2 s ahead of the picture ----
@@ -101,7 +102,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   return self;
 }
 - (void)heard:(NSNotification *)n {
-  BOOL on = [n.name hasSuffix:@"start"]; if (on == saverOn) return;                  // every view hears it
+  BOOL on = [n.name hasSuffix:@"start"]; if (on) picture.contents = nil; if (on == saverOn) return;                  // every view hears it
   saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
@@ -200,9 +201,15 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 
 // ---- life ----
 - (BOOL)coversScreen { for (NSScreen *s in NSScreen.screens) if (self.bounds.size.width >= s.frame.size.width * 0.98 && self.bounds.size.height >= s.frame.size.height * 0.90) return YES; return NO; }   // isPreview is not reliable since macOS 14
+// After "Options" System Settings makes a new copy for its preview and never starts it: give it at least one picture.
+- (void)viewDidMoveToWindow {
+  [super viewDidMoveToWindow]; if (!self.window || !justLooking()) return;
+  newest = self; __weak CandelaAsciiView *me = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ CandelaAsciiView *v = me; if (v && v.window && !v->active && justLooking()) { if (!running) clock0 = CACurrentMediaTime() - FIRST_SCENE; [v oneFrame]; } });
+}
 - (void)startAnimation {
   [super startAnimation]; if (active) return;
-  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
+  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (saverOn) picture.contents = nil; else newest = self; if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
 }
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
@@ -218,12 +225,13 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
     [me stopAnimation]; if (!running && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) exit(0);
   });
 }
-- (void)animateOneFrame {
-  if (!active || broken || self.bounds.size.width < 8) return;
+- (void)animateOneFrame { if (active) [self oneFrame]; }
+- (void)oneFrame {
+  if (broken || self.bounds.size.width < 8) return;
   double k = self.window.backingScaleFactor ?: 1; k = MIN(k, MAX(1.0, 1600 / self.bounds.size.height));      // enough for the characters, easy for the fans
   if (![self prepare:NSMakeSize(round(self.bounds.size.width * k), round(self.bounds.size.height * k))]) return;
   if (saverOn && !owner && [self coversScreen]) { owner = (int)self.hash; musicStart(&set); }
-  if (justLooking() && self.window.level < 0 && frames && !settingsInFront()) return;   // a hidden copy: one picture is enough; System Settings shows it as the preview
+  if (justLooking() && self.window.level < 0 && frames && (newest != self || !settingsInFront())) return;   // a hidden copy: one picture is enough; System Settings shows it as the preview
   if (busy) return;                                              // the last frame is still being drawn: skip one, do not queue
   picture.bounds = self.bounds; picture.position = CGPointMake(NSMidX(self.bounds), NSMidY(self.bounds));
   id<MTLCommandBuffer> c = [self render:MAX(CACurrentMediaTime() - clock0, 0)]; id shown = (__bridge id)surface[turn]; int mine = life; busy = 1; __weak CandelaAsciiView *me = self;
