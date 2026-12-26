@@ -3,10 +3,18 @@ on: { push: { branches: ["claude/**"] } }
 permissions: { contents: read }
 jobs:
   options:
-    strategy: { fail-fast: false, matrix: { os: [macos-26] } }
-    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: minimal, src: ../probe/min.m, x: "" }
+          - { v: bare, src: CandelaView.m, x: "-DV=2" }
+          - { v: close, src: CandelaView.m, x: "-DV=3" }
+          - { v: deaf, src: CandelaView.m, x: "-DV=4" }
+    name: ${{ matrix.v }}
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: bash mac/build.sh
+      - run: SRC="${{ matrix.src }}" X="${{ matrix.x }}" bash mac/build.sh
       - run: bash probe/run.sh

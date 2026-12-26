@@ -6,6 +6,9 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Metal/Metal.h>
 #include <stdatomic.h>
+#ifndef V
+#define V 0
+#endif
 #include <os/log.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -90,9 +93,11 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 }
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
   if (!(self = [super initWithFrame:frame isPreview:preview])) return nil;
+  if (V == 2) { set = loadSettings(); return self; }
   self.animationTimeInterval = 1.0 / 60; self.wantsLayer = YES; self.layer.backgroundColor = NSColor.blackColor.CGColor;
   picture = [CALayer layer]; picture.actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null }; picture.backgroundColor = NSColor.blackColor.CGColor;
   picture.transform = CATransform3DMakeScale(1, -1, 1); [self.layer addSublayer:picture]; set = loadSettings();                       // the first row of a picture is its bottom, as in the browser
+  if (V == 4) return self;
   NSDistributedNotificationCenter *n = NSDistributedNotificationCenter.defaultCenter;
   [n addObserver:self selector:@selector(willStop:) name:@"com.apple.screensaver.willstop" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   for (NSString *k in @[ @"didstart", @"willstop", @"didstop", @"willstart" ]) [n addObserver:self selector:@selector(heard:) name:[@"com.apple.screensaver." stringByAppendingString:k] object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
@@ -268,7 +273,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
 - (void)showAnyway:(int)mine {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
     NSWindow *p = self->sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options visible %d occl %d, parent %{public}@ visible %d occl %d frame %{public}@ alpha %.1f view window %{public}@ vis %d", self->sheet.visible, (int)self->sheet.occlusionState, p, p.visible, (int)p.occlusionState, NSStringFromRect(p.frame), p.alphaValue, self.window, (int)self.window.occlusionState);
-    if (mine != self->asked || (p.occlusionState & NSWindowOcclusionStateVisible) || (self->sheet.occlusionState & NSWindowOcclusionStateVisible)) return;
+    if (V || mine != self->asked || (p.occlusionState & NSWindowOcclusionStateVisible) || (self->sheet.occlusionState & NSWindowOcclusionStateVisible)) return;
     if (p) [p endSheet:self->sheet]; [self->sheet orderOut:nil];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; self->sheet.level = NSFloatingWindowLevel; [self->sheet center]; [NSApp activateIgnoringOtherApps:YES]; [self->sheet makeKeyAndOrderFront:nil];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ os_log(OS_LOG_DEFAULT, "CandelaASCII: own window visible %d occl %d number %ld policy %ld", self->sheet.visible, (int)self->sheet.occlusionState, (long)self->sheet.windowNumber, (long)NSApp.activationPolicy); });
@@ -289,7 +294,9 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return PLACES; }
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; (void)c; return [NSTextField labelWithString:[NSString stringWithFormat:@"%ld.  %@", (long)r + 1, NAMES[edit.order[r]]]]; }
 - (void)tableViewSelectionDidChange:(NSNotification *)n { (void)n; [self showEdit]; }
-- (void)close { NSWindow *p = sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options closed, parent %{public}@, modal %{public}@", p, NSApp.modalWindow); if (p) [p endSheet:sheet]; else [sheet close]; }
+- (void)close {
+  if (V == 3) { NSWindow *q = sheet; [NSApp endSheet:q]; [q orderOut:nil]; sheet = nil; return; }
+  NSWindow *p = sheet.sheetParent; os_log(OS_LOG_DEFAULT, "CandelaASCII: options closed, parent %{public}@, modal %{public}@", p, NSApp.modalWindow); if (p) [p endSheet:sheet]; else [sheet close]; }
 - (void)cancel:(id)s { (void)s; [self close]; }
 - (void)ok:(id)s { (void)s; saveSettings(edit); set = loadSettings(); if (active) clock0 = CACurrentMediaTime(); [self close]; }
 @end
