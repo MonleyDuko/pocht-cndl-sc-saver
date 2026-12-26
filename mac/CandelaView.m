@@ -65,9 +65,11 @@ static __weak id newest;                                           // of the hid
 #define PIECE 2048
 #define PIECES 5
 static AudioQueueRef queue; static float gain; static _Atomic float goal; static double musicLen; static int owner; static _Atomic int waiting;
+static BOOL demoSound; static double demoZero;                     // the music of the live picture in the options, by its own clock
+static float loudness(int volume) { return (float)volume * (float)volume / 3600; }
 static void fill(void *u, AudioQueueRef q, AudioQueueBufferRef b) {
   (void)u; static float l[PIECE], r[PIECE]; float *o = b->mAudioData, to = goal; int ahead = atomic_fetch_sub(&waiting, 1) - 1;
-  double t = CACurrentMediaTime() - clock0 + MAX(ahead, 0) * (PIECE / 44100.0); musicRender(fmod(MAX(t, 0), musicLen), l, r, PIECE);
+  double t = CACurrentMediaTime() - (demoSound ? demoZero : clock0) + MAX(ahead, 0) * (PIECE / 44100.0); musicRender(fmod(MAX(t, 0), musicLen), l, r, PIECE);
   for (int i = 0; i < PIECE; i++) { gain += (to - gain) * (to > 0 ? 0.0003f : 0.0012f); o[i * 2] = l[i] * gain; o[i * 2 + 1] = r[i] * gain; }
   b->mAudioDataByteSize = PIECE * 8; if (!AudioQueueEnqueueBuffer(q, b, 0, NULL)) atomic_fetch_add(&waiting, 1);
 }
@@ -76,11 +78,18 @@ static void musicStart(const Settings *s) {
   float mids[PLACES]; musicLen = cycle(s, mids); musicInit(44100, s->rain + 4 * s->intro + 8 * OUTRO); for (int i = 0; i < PLACES; i++) musicPlace(i, s->order[i], mids[i]);
   AudioStreamBasicDescription f = { 44100, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0 };
   if (AudioQueueNewOutput(&f, fill, NULL, NULL, NULL, 0, &queue)) { queue = NULL; return; }                              // a thread of its own
-  gain = 0; goal = (float)s->volume * (float)s->volume / 3600; waiting = PIECES;
+  gain = 0; goal = loudness(s->volume); waiting = PIECES;
   for (int i = 0; i < PIECES; i++) { AudioQueueBufferRef b; if (AudioQueueAllocateBuffer(queue, PIECE * 8, &b)) continue; memset(b->mAudioData, 0, PIECE * 8); b->mAudioDataByteSize = PIECE * 8; AudioQueueEnqueueBuffer(queue, b, 0, NULL); }
   if (AudioQueueStart(queue, NULL)) { AudioQueueDispose(queue, true); queue = NULL; }
+#ifdef PROBE
+  NSLog(@"CandelaASCII: music on %d demo %d", queue != NULL, demoSound);
+#endif
 }
-static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue = NULL; AudioQueueStop(q, true); AudioQueueDispose(q, true); }
+static void musicStop(void) { if (!queue) return;
+#ifdef PROBE
+  NSLog(@"CandelaASCII: music off");
+#endif
+  AudioQueueRef q = queue; queue = NULL; AudioQueueStop(q, true); AudioQueueDispose(q, true); }
 
 // ---- picture ----
 @interface CandelaAsciiView : ScreenSaverView <NSTableViewDataSource, NSTableViewDelegate>
@@ -103,7 +112,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   return self;
 }
 - (void)heard:(NSNotification *)n {
-  BOOL on = [n.name hasSuffix:@"start"]; if (on) picture.contents = nil; if (on == saverOn) return;                  // every view hears it
+  BOOL on = [n.name hasSuffix:@"start"]; if (on) picture.contents = nil; if (on && demoSound) { musicStop(); demoSound = NO; owner = 0; } if (on == saverOn) return;                  // every view hears it
   saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
@@ -215,7 +224,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
-  active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; } if (!--running) musicStop();
+  active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; demoSound = NO; } if (!--running) musicStop();
   picture.contents = nil; frames = 0; [self freeAll];
 }
 // Since macOS 14 the system often leaves the view running behind the desktop: stop by ourselves, then end the empty host process.
@@ -302,7 +311,12 @@ static NSArray<NSNumber *> *settingsWindows(void) {                // numbers of
   }
   [panel orderFrontRegardless]; [panel makeKeyWindow]; [look startAnimation]; [self look:FIRST_SCENE];
 }
-- (void)look:(double)t { look->set = edit; look->zero = CACurrentMediaTime() - t; }                          // the live picture goes on from second t
+- (void)look:(double)t { look->set = edit; look->zero = CACurrentMediaTime() - t; [self demoMusic:YES]; }                          // the live picture goes on from second t
+- (void)demoMusic:(BOOL)again {                                    // again: from another place, or with other notes
+  if (!panel.visible || saverOn || !edit.sound || !edit.volume) { if (demoSound) { musicStop(); demoSound = NO; owner = 0; } return; }
+  if (queue && demoSound && !again) { goal = loudness(edit.volume); return; }
+  musicStop(); demoSound = YES; demoZero = look->zero; owner = (int)look.hash; musicStart(&edit);
+}
 - (void)lookAtChange:(BOOL)again {                                 // the change from the first scene to the second
   float mids[PLACES]; cycle(&edit, mids); double len = mids[1] - mids[0], t = mids[0] + 0.14 * len, now = CACurrentMediaTime() - look->zero; look->set = edit; if (again || now < t || now > t + 0.7 * len) [self look:t];
 }
@@ -312,8 +326,8 @@ static NSArray<NSNumber *> *settingsWindows(void) {                // numbers of
 }
 - (void)pickLogo:(NSButton *)b { edit.intro = (int)[logoB indexOfObject:b]; [self showEdit]; [self look:0]; }
 - (void)pickMove:(NSButton *)b { edit.rain = (int)[moveB indexOfObject:b]; [self showEdit]; [self lookAtChange:YES]; }
-- (void)pickSound:(NSButton *)b { edit.sound = b.state == NSControlStateValueOn; }
-- (void)slide:(NSSlider *)s { if (s == blackS) { edit.black = (int)round(s.doubleValue / 5) * 5; edit.rain = 2; [self lookAtChange:NO]; } else { edit.volume = (int)round(s.doubleValue / 5) * 5; edit.sound = 1; } [self showEdit]; }
+- (void)pickSound:(NSButton *)b { edit.sound = b.state == NSControlStateValueOn; [self demoMusic:NO]; }
+- (void)slide:(NSSlider *)s { if (s == blackS) { BOOL other = edit.rain != 2; edit.black = (int)round(s.doubleValue / 5) * 5; edit.rain = 2; [self lookAtChange:other]; } else { edit.volume = (int)round(s.doubleValue / 5) * 5; edit.sound = 1; [self demoMusic:NO]; } [self showEdit]; }
 - (void)move:(int)d { NSInteger r = table.selectedRow, to = r + d; if (r < 0 || to < 0 || to >= PLACES) return; int x = edit.order[r]; edit.order[r] = edit.order[to]; edit.order[to] = x; [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)to] byExtendingSelection:NO]; [table scrollRowToVisible:to]; [self showEdit]; }
 - (void)moveUp1:(id)s { (void)s; [self move:-1]; }
 - (void)moveDown1:(id)s { (void)s; [self move:1]; }
