@@ -96,7 +96,7 @@ static void keysSend(float v) {
 static void keysEnd(void) { if (keysLit) keysSend(-1); keysLit = NO; }                     // the helper gives the old light back
 static int darker(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x < y) - (x > y); }
 static void keysLook(IOSurfaceRef s, int w, int h) {              // about 30 times per second
-  static double last; static float mean; double now = CACurrentMediaTime(), gone = now - last; if (gone < 0.030) return;
+  static double last; static float low, high; double now = CACurrentMediaTime(), gone = now - last; if (gone < 0.030) return;
   last = now; enum { X = 22, Y = 9, STEP = 7 }; float cell[X * Y] = { 0 }; int n[X * Y] = { 0 };
   if (IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL)) return;
   const unsigned char *p = IOSurfaceGetBaseAddress(s); size_t line = IOSurfaceGetBytesPerRow(s);
@@ -104,8 +104,11 @@ static void keysLook(IOSurfaceRef s, int w, int h) {              // about 30 ti
   IOSurfaceUnlock(s, kIOSurfaceLockReadOnly, NULL);
   for (int i = 0; i < X * Y; i++) if (n[i]) cell[i] /= n[i];
   qsort(cell, X * Y, sizeof *cell, darker); float v = 0; for (int i = 0; i < 10; i++) v += cell[i] / 10;       // the lantern and what it lights: 0.1 to 0.6
-  if (!keysLit) mean = v; else mean += (v - mean) * (float)MIN(gone / 3, 1.0);
-  keysLit = YES; keysSend(MIN(MAX(1.6f * v + 3 * (v - mean), 0), 1));                       // the flicker is made stronger than in the picture
+  // The picture itself hardly changes within a scene, on the keys nobody would see it. So its light is stretched to the range of the last seconds and joined by a slow breath of about 4 s with a little flicker
+  float k = keysLit ? (float)MIN(gone / 2.5, 1.0) : 1; if (!keysLit) low = high = v;
+  low = MIN(v, low + (v - low) * k); high = MAX(v, high + (v - high) * k); keysLit = YES;
+  double breath = 0.5 + 0.5 * sin(1.75 * now + 0.9 * sin(0.37 * now)) + 0.14 * sin(10.7 * now) * sin(1.45 * now), y = 0.68 * breath + 0.32 * (v - low) / MAX(high - low, 0.04f);
+  y = MIN(MAX((y - 0.06) / 0.80, 0), 1); y = y * y * (3 - 2 * y); keysSend((float)((0.02 + 0.98 * pow(y, 1.5)) * MIN(v / 0.12f, 1)));      // from almost dark to full light, dark with a dark picture
 }
 
 // ---- picture ----
