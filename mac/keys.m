@@ -19,7 +19,7 @@
 - (BOOL)isBacklightSuppressedOnKeyboard:(unsigned long long)k;
 - (BOOL)suspendIdleDimming:(BOOL)on forKeyboard:(unsigned long long)k;
 @end
-static NSObject<Light> *light; static unsigned long long key; static float was; static BOOL automatic, taken; static volatile sig_atomic_t stop;
+static NSObject<Light> *light; static unsigned long long key; static float was; static BOOL automatic, taken; static double back; static volatile sig_atomic_t stop;
 static void quit(int s) { (void)s; stop = 1; }
 static BOOL find(void) {
   dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW); Class c = NSClassFromString(@"KeyboardBrightnessClient"); if (!c) return NO;
@@ -29,13 +29,14 @@ static BOOL find(void) {
   return NO;
 }
 static BOOL take(void) {
+  if (back && NSProcessInfo.processInfo.systemUptime - back < 3) { if (automatic) [light enableAutoBrightness:NO forKeyboard:key]; [light suspendIdleDimming:YES forKeyboard:key]; return taken = YES; }      // the old light is still on its way back: do not take a half of it for the old one
   was = [light brightnessForKeyboard:key]; automatic = [light isAutoBrightnessEnabledForKeyboard:key]; if (was <= 0 || [light isBacklightSuppressedOnKeyboard:key]) return NO;      // switched off, by hand or by the system (bright room, dark screen): stays off
   if (automatic) [light enableAutoBrightness:NO forKeyboard:key];
   [light suspendIdleDimming:YES forKeyboard:key]; return taken = YES;
 }
 static void giveBack(void) {
   if (!taken) return;
-  taken = NO; [light setBrightness:was fadeSpeed:500 commit:YES forKeyboard:key]; [light suspendIdleDimming:NO forKeyboard:key]; if (automatic) [light enableAutoBrightness:YES forKeyboard:key];
+  taken = NO; back = NSProcessInfo.processInfo.systemUptime; [light setBrightness:was fadeSpeed:500 commit:YES forKeyboard:key]; [light suspendIdleDimming:NO forKeyboard:key]; if (automatic) [light enableAutoBrightness:YES forKeyboard:key];
 }
 static int channel(void) {                                         // from launchd, or by hand for a test
   int *f = NULL; size_t n = 0; if (!launch_activate_socket("Keys", &f, &n) && n) { int s = f[0]; free(f); return s; }
