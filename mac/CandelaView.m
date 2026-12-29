@@ -6,6 +6,8 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <Metal/Metal.h>
 #include <stdatomic.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -29,21 +31,21 @@ enum { T_ATLAS, T_SHAPE, T_LOGO, T_PLATES, T_DEPTHS, T_LIGHT, T_GLYPHS, T_COUNT 
 typedef struct { float grid[2], res[2], cell[2], time, black; int rain, intro, pad[2], order[PLACES][4]; } Params;   // the block in mac/shaders.sh
 
 // ---- settings ----
-typedef struct { int order[PLACES], intro, rain, black, sound, volume; } Settings;   // black, volume: percent
+typedef struct { int order[PLACES], intro, rain, black, sound, volume, keys; } Settings;   // black, volume: percent
 static ScreenSaverDefaults *store(void) { return [ScreenSaverDefaults defaultsForModuleWithName:@"local.candela.ascii"]; }
 static Settings loadSettings(void) {
   ScreenSaverDefaults *d = store(); [d synchronize];
-  [d registerDefaults:@{ @"Order": @"ABCDEFGHIJKLMN", @"Logo": @0, @"Transition": @0, @"Black": @50, @"Sound": @YES, @"Volume": @25 }];
+  [d registerDefaults:@{ @"Order": @"ABCDEFGHIJKLMN", @"Logo": @0, @"Transition": @0, @"Black": @50, @"Sound": @YES, @"Volume": @25, @"Keys": @YES }];
   Settings s; NSString *o = [d stringForKey:@"Order"]; int seen = 0;
   if (o.length == PLACES) for (int i = 0; i < PLACES; i++) { s.order[i] = [o characterAtIndex:(NSUInteger)i] - 'A'; if (s.order[i] >= 0 && s.order[i] < PLACES) seen |= 1 << s.order[i]; }
   if (seen != (1 << PLACES) - 1) for (int i = 0; i < PLACES; i++) s.order[i] = i;
   s.intro = [d integerForKey:@"Logo"] == 1; s.rain = (int)MIN(MAX([d integerForKey:@"Transition"], 0), 2); s.black = (int)MIN(MAX([d integerForKey:@"Black"], 0), 90);
-  s.sound = [d boolForKey:@"Sound"]; s.volume = (int)MIN(MAX([d integerForKey:@"Volume"], 0), 100); return s;
+  s.sound = [d boolForKey:@"Sound"]; s.volume = (int)MIN(MAX([d integerForKey:@"Volume"], 0), 100); s.keys = [d boolForKey:@"Keys"]; return s;
 }
 static void saveSettings(Settings s) {
   ScreenSaverDefaults *d = store(); NSMutableString *o = [NSMutableString string]; for (int i = 0; i < PLACES; i++) [o appendFormat:@"%c", 'A' + s.order[i]];
   [d setObject:o forKey:@"Order"]; [d setInteger:s.intro forKey:@"Logo"]; [d setInteger:s.rain forKey:@"Transition"]; [d setInteger:s.black forKey:@"Black"];
-  [d setBool:s.sound != 0 forKey:@"Sound"]; [d setInteger:s.volume forKey:@"Volume"]; [d synchronize];
+  [d setBool:s.sound != 0 forKey:@"Sound"]; [d setInteger:s.volume forKey:@"Volume"]; [d setBool:s.keys != 0 forKey:@"Keys"]; [d synchronize];
 }
 static double cycle(const Settings *s, float *mids) {             // the same formula as setup() in common.glsl
   double m = 23.5; for (int i = 0; i < PLACES; i++) { if (i) m += MAX(17.0, 16 + 0.07 * fabs((double)AZ[s->order[i]] - AZ[s->order[i - 1]])); if (mids) mids[i] = (float)m; }
@@ -84,6 +86,28 @@ static void musicStart(const Settings *s) {
 }
 static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue = NULL; AudioQueueStop(q, true); AudioQueueDispose(q, true); }
 
+// ---- light of the keyboard: a MacBook has one white light for all keys, it breathes with the brightest places of the picture. Sent to the helper, see mac/keys.m ----
+static BOOL keysLit;
+static void keysSend(float v) {
+  static int s = -1; if (s < 0) s = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(47317), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) }; char m[16]; int n = snprintf(m, sizeof m, "%.3f", (double)v);
+  if (s >= 0) sendto(s, m, (size_t)n, MSG_DONTWAIT, (struct sockaddr *)&a, sizeof a);      // nobody listens: nothing happens
+}
+static void keysEnd(void) { if (keysLit) keysSend(-1); keysLit = NO; }                     // the helper gives the old light back
+static int darker(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x < y) - (x > y); }
+static void keysLook(IOSurfaceRef s, int w, int h) {              // about 30 times per second
+  static double last; static float mean; double now = CACurrentMediaTime(), gone = now - last; if (gone < 0.030) return;
+  last = now; enum { X = 22, Y = 9, STEP = 7 }; float cell[X * Y] = { 0 }; int n[X * Y] = { 0 };
+  if (IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL)) return;
+  const unsigned char *p = IOSurfaceGetBaseAddress(s); size_t line = IOSurfaceGetBytesPerRow(s);
+  for (int y = 0; y < h; y += STEP) for (int x = 0; x < w; x += STEP) { const unsigned char *q = p + (size_t)y * line + x * 4; int c = y * Y / h * X + x * X / w; cell[c] += (q[2] * 0.30f + q[1] * 0.59f + q[0] * 0.11f) / 255; n[c]++; }
+  IOSurfaceUnlock(s, kIOSurfaceLockReadOnly, NULL);
+  for (int i = 0; i < X * Y; i++) if (n[i]) cell[i] /= n[i];
+  qsort(cell, X * Y, sizeof *cell, darker); float v = 0; for (int i = 0; i < 10; i++) v += cell[i] / 10;       // the lantern and what it lights: 0.1 to 0.6
+  if (!keysLit) mean = v; else mean += (v - mean) * (float)MIN(gone / 3, 1.0);
+  keysLit = YES; keysSend(MIN(MAX(1.6f * v + 3 * (v - mean), 0), 1));                       // the flicker is made stronger than in the picture
+}
+
 // ---- picture ----
 @interface CandelaAsciiView : ScreenSaverView <NSTableViewDataSource, NSTableViewDelegate>
 @end
@@ -92,7 +116,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   id<MTLTexture> tex[T_COUNT], ta, tb, out[3]; IOSurfaceRef surface[3];
   int w, h, cw, ch, cols, rows, turn, busy, life, frames; BOOL broken, active; Settings set; CALayer *picture;
   CandelaAsciiView *look; BOOL demo; double zero;                  // the live picture in the options is a view of its own with its own clock
-  NSWindow *sheet; NSPanel *panel; NSArray<NSNumber *> *under; NSTimer *watch; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *up, *down;
+  NSWindow *sheet; NSPanel *panel; NSArray<NSNumber *> *under; NSTimer *watch; int asked; Settings edit; NSTableView *table; NSArray<NSButton *> *logoB, *moveB; NSSlider *blackS, *volS; NSTextField *blackT, *volT; NSButton *soundB, *keysB, *up, *down;
 }
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
   if (!(self = [super initWithFrame:frame isPreview:preview])) return nil;
@@ -107,7 +131,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (void)heard:(NSNotification *)n {
   BOOL on = [n.name hasSuffix:@"start"]; if (on) picture.contents = nil; if (on && demoSound) { musicStop(); demoSound = NO; owner = 0; } if (on == saverOn) return;                  // every view hears it
   saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
-  goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
+  keysEnd(); goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
 - (void)dealloc { [NSDistributedNotificationCenter.defaultCenter removeObserver:self]; [watch invalidate]; [look stopAnimation]; [panel close]; [self freeAll]; }
 - (BOOL)isOpaque { return YES; }
@@ -217,6 +241,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
   if (getenv("CANDELA_LOG")) NSLog(@"CandelaASCII: %d frames shown", frames);
+  if (demo || owner == (int)self.hash) keysEnd();
   active = NO; if (owner == (int)self.hash) { musicStop(); owner = 0; demoSound = NO; } if (!--running) musicStop();
   picture.contents = nil; frames = 0; [self freeAll];
 }
@@ -244,6 +269,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   if (mine != life) return;                                      // stopped or resized meanwhile
   busy = 0; frames++; if (e) { NSLog(@"CandelaASCII: %@", e); return; }
   picture.contents = frame;
+  if (active && (demo ? !saverOn : saverOn && owner == (int)self.hash)) { if (set.keys) keysLook((__bridge IOSurfaceRef)frame, w, h); else keysEnd(); }
 }
 
 // ---- settings window ----
@@ -273,6 +299,7 @@ static NSTextField *label(NSString *s, CGFloat x, CGFloat y, CGFloat w, NSView *
     up = [self button:@"Выше" x:290 y:316 w:114 to:@selector(moveUp1:) in:v]; down = [self button:@"Ниже" x:290 y:284 w:114 to:@selector(moveDown1:) in:v]; [self button:@"Сбросить" x:290 y:116 w:114 to:@selector(resetOrder:) in:v];
     soundB = [NSButton checkboxWithTitle:@"Музыка" target:self action:@selector(pickSound:)]; soundB.frame = NSMakeRect(20, 76, 110, 20); [v addSubview:soundB];
     volS = [NSSlider sliderWithValue:0 minValue:0 maxValue:100 target:self action:@selector(slide:)]; volS.frame = NSMakeRect(145, 74, 200, 24); [v addSubview:volS]; volT = label(@"", 355, 77, 50, v);
+    keysB = [NSButton checkboxWithTitle:@"Свет на клавиатуре MacBook" target:self action:@selector(pickKeys:)]; keysB.frame = NSMakeRect(20, 52, 260, 20); [v addSubview:keysB];
     NSButton *cancel = [self button:@"Отмена" x:200 y:18 w:100 to:@selector(cancel:) in:v]; cancel.keyEquivalent = @"\e"; NSButton *ok = [self button:@"OK" x:304 y:18 w:100 to:@selector(ok:) in:v]; ok.keyEquivalent = @"\r";
   }
   [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO]; blackS.integerValue = edit.black; volS.integerValue = edit.volume; [self showEdit];
@@ -314,12 +341,13 @@ static NSArray<NSNumber *> *settingsWindows(void) {                // numbers of
   float mids[PLACES]; cycle(&edit, mids); double len = mids[1] - mids[0], t = mids[0] + 0.14 * len, now = CACurrentMediaTime() - look->zero; look->set = edit; if (again || now < t || now > t + 0.7 * len) [self look:t];
 }
 - (void)showEdit {
-  for (NSButton *b in logoB) b.state = (int)[logoB indexOfObject:b] == edit.intro; for (NSButton *b in moveB) b.state = (int)[moveB indexOfObject:b] == edit.rain; soundB.state = edit.sound;
+  for (NSButton *b in logoB) b.state = (int)[logoB indexOfObject:b] == edit.intro; for (NSButton *b in moveB) b.state = (int)[moveB indexOfObject:b] == edit.rain; soundB.state = edit.sound; keysB.state = edit.keys;
   blackT.stringValue = [NSString stringWithFormat:@"%d %%", edit.black]; volT.stringValue = [NSString stringWithFormat:@"%d %%", edit.volume]; NSInteger r = table.selectedRow; up.enabled = r > 0; down.enabled = r >= 0 && r < PLACES - 1;
 }
 - (void)pickLogo:(NSButton *)b { edit.intro = (int)[logoB indexOfObject:b]; [self showEdit]; [self look:0]; }
 - (void)pickMove:(NSButton *)b { edit.rain = (int)[moveB indexOfObject:b]; [self showEdit]; [self lookAtChange:YES]; }
 - (void)pickSound:(NSButton *)b { edit.sound = b.state == NSControlStateValueOn; [self demoMusic:NO]; }
+- (void)pickKeys:(NSButton *)b { edit.keys = b.state == NSControlStateValueOn; look->set.keys = edit.keys; }
 - (void)slide:(NSSlider *)s { if (s == blackS) { BOOL other = edit.rain != 2; edit.black = (int)round(s.doubleValue / 5) * 5; edit.rain = 2; [self lookAtChange:other]; } else { edit.volume = (int)round(s.doubleValue / 5) * 5; edit.sound = 1; [self demoMusic:NO]; } [self showEdit]; }
 - (void)move:(int)d { NSInteger r = table.selectedRow, to = r + d; if (r < 0 || to < 0 || to >= PLACES) return; int x = edit.order[r]; edit.order[r] = edit.order[to]; edit.order[to] = x; [table reloadData]; [table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)to] byExtendingSelection:NO]; [table scrollRowToVisible:to]; [self showEdit]; }
 - (void)moveUp1:(id)s { (void)s; [self move:-1]; }

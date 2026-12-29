@@ -46,7 +46,8 @@ int main(void) {
     signal(SIGTERM, quit); signal(SIGINT, quit); BOOL ok = find(), refused = NO; int idle = 0;
     while (!stop && idle < 24) @autoreleasepool {                  // 12 s without a message: the end
       struct pollfd p = { s, POLLIN, 0 }; if (poll(&p, 1, 500) < 1) { if (++idle == 3) { giveBack(); refused = NO; } continue; }
-      char m[64]; float v = -1; ssize_t n; while ((n = recv(s, m, sizeof m - 1, MSG_DONTWAIT)) >= 0) { m[n] = 0; char *e; float x = strtof(m, &e); if (e != m && x >= 0 && x <= 1) v = x; }      // only the newest counts
+      char m[64]; float v = -2; ssize_t n; while ((n = recv(s, m, sizeof m - 1, MSG_DONTWAIT)) >= 0) { m[n] = 0; char *e; float x = strtof(m, &e); if (e != m && x >= -1 && x <= 1) v = x; }      // only the newest counts
+      if (v == -1) { giveBack(); refused = NO; }                   // the saver has ended
       idle = 0; if (v < 0 || !ok || refused) continue;
       if (!taken && !take()) { refused = YES; continue; }
       [light setBrightness:v fadeSpeed:0 commit:NO forKeyboard:key];

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the Candela ASCII screen saver for the current user. No password and no administrator needed.
 #   curl -fsSL https://raw.githubusercontent.com/MonleyDuko/pocht-cndl-sc-saver/main/install.sh | bash
-# Remove it:  rm -rf ~/Library/"Screen Savers"/CandelaASCII.saver
+# Remove it:  launchctl bootout gui/$UID/local.candela.ascii.keys; rm -rf ~/Library/LaunchAgents/local.candela.ascii.keys.plist ~/Library/"Screen Savers"/CandelaASCII.saver
 main() {
   set -euo pipefail
   [ "$(uname)" = Darwin ] || { echo "Эта заставка для Mac."; exit 1; }
@@ -11,6 +11,10 @@ main() {
   ditto -x -k "$tmp/s.zip" "$tmp/s"; codesign --verify --strict "$tmp/s/CandelaASCII.saver"          # whole and unchanged
   mkdir -p "$dir"; rm -rf "$dir/CandelaASCII.saver"; ditto "$tmp/s/CandelaASCII.saver" "$dir/CandelaASCII.saver"
   killall legacyScreenSaver >/dev/null 2>&1 || true                                                    # forget the previous version
+  # the light of the keyboard: launchd starts this small helper only while the screen saver runs
+  local job=local.candela.ascii.keys agents="$HOME/Library/LaunchAgents" me; me=$(id -u); mkdir -p "$agents"; launchctl bootout "gui/$me/$job" >/dev/null 2>&1 || true
+  sed "s|@PROGRAM@|$dir/CandelaASCII.saver/Contents/MacOS/keys|" "$dir/CandelaASCII.saver/Contents/Resources/keys.plist" > "$agents/$job.plist"
+  launchctl bootstrap "gui/$me" "$agents/$job.plist" >/dev/null 2>&1 || echo "Свет на клавиатуре включить не удалось, сама заставка работает."
   echo "Готово: заставка установлена."
   echo "Откройте Системные настройки, раздел «Заставка» (в macOS 26 и новее: «Обои», затем «Заставка»), и выберите Candela ASCII в группе «Другие»."
   [ -n "${CANDELA_QUIET:-}" ] || open -b com.apple.systempreferences || true
