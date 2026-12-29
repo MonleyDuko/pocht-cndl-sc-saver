@@ -1,5 +1,5 @@
 #!/bin/bash
-# may a sandboxed program, like a screen saver, reach the light of the keyboard: directly, and through the helper? Leaves nothing behind.
+# may a sandboxed program, like a screen saver, reach the light of the keyboard: directly, and through the helper? Leaves only an empty ~/Library/Containers/local.candela.probe behind.
 cd "$(dirname "$0")"; T=$(mktemp -d); P="$T/P.app/Contents"; mkdir -p "$P/MacOS"; L=local.candela.ascii.keys
 trap 'launchctl bootout gui/$UID/$L 2>/dev/null; rm -rf "$T"' EXIT
 clang -fobjc-arc -framework Foundation sandbox.m -o "$P/MacOS/P" && clang -Wall -fobjc-arc -framework Foundation ../mac/keys.m -o "$T/keys" || exit 1

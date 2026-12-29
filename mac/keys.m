@@ -16,19 +16,20 @@
 - (BOOL)setBrightness:(float)b fadeSpeed:(int)ms commit:(BOOL)c forKeyboard:(unsigned long long)k;
 - (BOOL)isAutoBrightnessEnabledForKeyboard:(unsigned long long)k;
 - (BOOL)enableAutoBrightness:(BOOL)on forKeyboard:(unsigned long long)k;
+- (BOOL)isBacklightSuppressedOnKeyboard:(unsigned long long)k;
 - (BOOL)suspendIdleDimming:(BOOL)on forKeyboard:(unsigned long long)k;
 @end
 static NSObject<Light> *light; static unsigned long long key; static float was; static BOOL automatic, taken; static volatile sig_atomic_t stop;
 static void quit(int s) { (void)s; stop = 1; }
 static BOOL find(void) {
   dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW); Class c = NSClassFromString(@"KeyboardBrightnessClient"); if (!c) return NO;
-  for (NSString *s in @[ @"copyKeyboardBacklightIDs", @"isKeyboardBuiltIn:", @"brightnessForKeyboard:", @"setBrightness:fadeSpeed:commit:forKeyboard:", @"isAutoBrightnessEnabledForKeyboard:", @"enableAutoBrightness:forKeyboard:", @"suspendIdleDimming:forKeyboard:" ])
+  for (NSString *s in @[ @"copyKeyboardBacklightIDs", @"isKeyboardBuiltIn:", @"brightnessForKeyboard:", @"setBrightness:fadeSpeed:commit:forKeyboard:", @"isAutoBrightnessEnabledForKeyboard:", @"enableAutoBrightness:forKeyboard:", @"suspendIdleDimming:forKeyboard:", @"isBacklightSuppressedOnKeyboard:" ])
     if (![c instancesRespondToSelector:NSSelectorFromString(s)]) return NO;
   light = (NSObject<Light> *)[c new]; for (NSNumber *n in [light copyKeyboardBacklightIDs]) if ([light isKeyboardBuiltIn:n.unsignedLongLongValue]) { key = n.unsignedLongLongValue; return YES; }
   return NO;
 }
 static BOOL take(void) {
-  was = [light brightnessForKeyboard:key]; automatic = [light isAutoBrightnessEnabledForKeyboard:key]; if (!automatic && was <= 0) return NO;      // switched off by hand: stays off
+  was = [light brightnessForKeyboard:key]; automatic = [light isAutoBrightnessEnabledForKeyboard:key]; if (was <= 0 || [light isBacklightSuppressedOnKeyboard:key]) return NO;      // switched off, by hand or by the system (bright room, dark screen): stays off
   if (automatic) [light enableAutoBrightness:NO forKeyboard:key];
   [light suspendIdleDimming:YES forKeyboard:key]; return taken = YES;
 }
@@ -43,13 +44,13 @@ static int channel(void) {                                         // from launc
 int main(void) {
   @autoreleasepool {
     int s = channel(); if (s < 0) return 1;
-    signal(SIGTERM, quit); signal(SIGINT, quit); BOOL ok = find(), refused = NO; int idle = 0;
+    signal(SIGTERM, quit); signal(SIGINT, quit); BOOL ok = find(); int idle = 0;
     while (!stop && idle < 24) @autoreleasepool {                  // 12 s without a message: the end
-      struct pollfd p = { s, POLLIN, 0 }; if (poll(&p, 1, 500) < 1) { if (++idle == 3) { giveBack(); refused = NO; } continue; }
+      struct pollfd p = { s, POLLIN, 0 }; if (poll(&p, 1, 500) < 1) { if (++idle == 3) giveBack(); continue; }
       char m[64]; float v = -2; ssize_t n; while ((n = recv(s, m, sizeof m - 1, MSG_DONTWAIT)) >= 0) { m[n] = 0; char *e; float x = strtof(m, &e); if (e != m && x >= -1 && x <= 1) v = x; }      // only the newest counts
-      if (v == -1) { giveBack(); refused = NO; }                   // the saver has ended
-      idle = 0; if (v < 0 || !ok || refused) continue;
-      if (!taken && !take()) { refused = YES; continue; }
+      if (v == -1) giveBack();                   // the saver has ended
+      idle = 0; if (v < 0 || !ok) continue;
+      if (!taken && !take()) continue;                             // asked again with the next message
       [light setBrightness:v fadeSpeed:0 commit:NO forKeyboard:key];
     }
     giveBack(); usleep(600000);
