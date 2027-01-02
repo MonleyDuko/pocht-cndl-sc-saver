@@ -5,6 +5,7 @@
 #import <IOSurface/IOSurface.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Metal/Metal.h>
+#import <os/log.h>
 #include <stdatomic.h>
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
@@ -54,8 +55,18 @@ static double cycle(const Settings *s, float *mids) {             // the same fo
 static double clock0; static int running;
 
 // ---- is the screen saver really on? Since macOS 14 the system keeps hidden full-size copies of the view running while it is off ----
-static BOOL saverOn;
+static BOOL saverOn, stopHeard;
 static BOOL engineRuns(void) { for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) if ([a.bundleIdentifier isEqual:@"com.apple.ScreenSaver.Engine"]) return YES; return NO; }
+static BOOL settingsRun(void) { return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"].count > 0; }
+// A window over a whole screen at the level of screen savers or above it, of any process but ours: the saver is showing.
+static BOOL shieldUp(void) {
+  BOOL yes = NO; CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+  for (NSDictionary *w in CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID))) {
+    CGRect b; long layer = [w[(id)kCGWindowLayer] longValue]; if (layer < CGWindowLevelForKey(kCGScreenSaverWindowLevelKey) || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &b)) continue;
+    for (NSScreen *s in NSScreen.screens) { NSRect f = s.frame; f.origin.y = top - NSMaxY(f); if (CGRectContainsRect(CGRectInset(b, -2, -2), f) && [w[(id)kCGWindowOwnerPID] intValue] != getpid()) yes = YES; }
+  }
+  return yes;
+}
 static BOOL justLooking(void) { return !saverOn && [NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]; }   // the small preview, or a hidden copy
 static BOOL settingsInFront(void) { return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqual:@"com.apple.systempreferences"]; }
 static __weak id newest;                                           // of the hidden copies only the last one can be seen in System Settings
@@ -105,7 +116,7 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   return self;
 }
 - (void)heard:(NSNotification *)n {
-  BOOL on = [n.name hasSuffix:@"start"]; if (on) picture.contents = nil; if (on && demoSound) { musicStop(); demoSound = NO; owner = 0; } if (on == saverOn) return;                  // every view hears it
+  BOOL on = [n.name hasSuffix:@"start"]; stopHeard = !on; if (on) picture.contents = nil; if (on && demoSound) { musicStop(); demoSound = NO; owner = 0; } if (on == saverOn) return;                  // every view hears it
   saverOn = on; if (on) { clock0 = CACurrentMediaTime() + 0.3; return; }                 // the show begins with the logo
   goal = 0; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ if (!saverOn) { musicStop(); owner = 0; } });
 }
@@ -210,9 +221,25 @@ static void musicStop(void) { if (!queue) return; AudioQueueRef q = queue; queue
   newest = self; __weak CandelaAsciiView *me = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ CandelaAsciiView *v = me; if (v && v.window && !v->active && justLooking()) { if (!running) clock0 = CACurrentMediaTime() - FIRST_SCENE; [v oneFrame]; } });
 }
+// With System Settings closed macOS 27 starts this process only after it has sent "didstart", and com.apple.ScreenSaver.Engine does not run at all:
+// nobody tells us that this is the real thing. Then only the saver itself can have started us, unless it has just ended.
+- (BOOL)reallyOn:(double)after {
+  if (demo || ![NSProcessInfo.processInfo.processName containsString:@"legacyScreenSaver"]) return engineRuns();
+  BOOL engine = engineRuns(), settings = settingsRun(), covers = [self coversScreen], shield = shieldUp(), on = engine || (!stopHeard && covers && (shield || !settings));
+  os_log(OS_LOG_DEFAULT, "CandelaASCII: %{public}.1f s after the start: on %d (engine %d, settings %d, covers %d, shield %d, stop heard %d, level %ld)", after, on, engine, settings, covers, shield, stopHeard, (long)self.window.level);
+  return on;
+}
+- (void)askAgain:(double)after {                                   // the windows of the saver may come up a little after us
+  __weak CandelaAsciiView *me = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(after * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    CandelaAsciiView *v = me; if (!v || !v->active || saverOn || stopHeard || ![v reallyOn:after]) return;
+    saverOn = YES; v->picture.contents = nil; clock0 = CACurrentMediaTime() + 0.3;
+  });
+}
 - (void)startAnimation {
   [super startAnimation]; if (active) return;
-  active = YES; set = loadSettings(); if (!saverOn) saverOn = engineRuns(); if (saverOn) picture.contents = nil; else if (!demo) newest = self; if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
+  active = YES; set = loadSettings(); if (!saverOn) saverOn = [self reallyOn:0]; if (saverOn) picture.contents = nil; else if (!demo) newest = self; if (!running++) clock0 = CACurrentMediaTime() + (justLooking() ? -FIRST_SCENE : 0.3);
+  if (justLooking() && !demo) { [self askAgain:0.5]; [self askAgain:1.5]; [self askAgain:3]; }
 }
 - (void)stopAnimation {
   [super stopAnimation]; if (!active) return;
